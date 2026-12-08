@@ -3,6 +3,9 @@ Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
+!include "Sections.nsh"
+
+Var GameDir
 
 !define APPNAME "Castlevania Tracker"
 !define PREVNAME "CV Belmont's Curse Tracker"
@@ -21,7 +24,7 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 BrandingText "${APPNAME} ${VERSION}"
 
-VIProductVersion "1.1.2.0"
+VIProductVersion "1.1.3.0"
 VIAddVersionKey "ProductName" "${APPNAME}"
 VIAddVersionKey "FileDescription" "Instalador de ${APPNAME}"
 VIAddVersionKey "FileVersion" "${VERSION}"
@@ -40,6 +43,15 @@ VIAddVersionKey "LegalCopyright" "Contenido del juego: sus dueños. Guía: atma.
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_COMPONENTS
+!insertmacro MUI_PAGE_DIRECTORY
+; carpeta del juego (solo si se marcó copiar el mod)
+!define MUI_PAGE_HEADER_TEXT "Carpeta del juego"
+!define MUI_PAGE_HEADER_SUBTEXT "¿Dónde está instalado Castlevania: Belmont's Curse?"
+!define MUI_DIRECTORYPAGE_TEXT_TOP "Escoge la carpeta del juego (la que tiene el .exe del juego y la carpeta BepInEx). El mod CVLiveTracker.dll se copiará en BepInEx\plugins y reemplazará la versión anterior.$\r$\n$\r$\nSi no tienes BepInEx instalado todavía, desmarca esa opción en la pantalla anterior."
+!define MUI_DIRECTORYPAGE_TEXT_DESTINATION "Carpeta del juego"
+!define MUI_DIRECTORYPAGE_VARIABLE $GameDir
+!define MUI_PAGE_CUSTOMFUNCTION_PRE GamePagePre
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE GamePageLeave
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -113,32 +125,76 @@ SectionEnd
 
 
 Section "Copiar el mod al juego (si ya tiene BepInEx)" SecMod
-  ; busca la carpeta del juego en la biblioteca principal de Steam
-  ReadRegStr $0 HKCU "Software\Valve\Steam" "SteamPath"
-  ${If} $0 == ""
-    DetailPrint "Steam no encontrado: copia el mod a mano (ver mod\INSTALAR-MOD.txt)."
+  ${If} $GameDir == ""
+    DetailPrint "No se escogió la carpeta del juego: copia el mod a mano (ver mod\INSTALAR-MOD.txt)."
     Goto done
   ${EndIf}
-  FindFirst $1 $2 "$0\steamapps\common\Castlevania*"
-  loop:
-    StrCmp $2 "" notfound
-    ${If} ${FileExists} "$0\steamapps\common\$2\BepInEx\plugins\*.*"
-      CopyFiles /SILENT "$INSTDIR\mod\CVLiveTracker.dll" "$0\steamapps\common\$2\BepInEx\plugins"
-      DetailPrint "Mod copiado a $0\steamapps\common\$2\BepInEx\plugins"
-      FindClose $1
-      Goto done
-    ${EndIf}
-    FindNext $1 $2
-    Goto loop
-  notfound:
-    FindClose $1
-    DetailPrint "No encontré el juego con BepInEx instalado. Instala BepInEx y copia el mod a mano (ver mod\INSTALAR-MOD.txt)."
+  CreateDirectory "$GameDir\BepInEx\plugins"
+  ClearErrors
+  CopyFiles /SILENT "$INSTDIR\mod\CVLiveTracker.dll" "$GameDir\BepInEx\plugins"
+  ${If} ${Errors}
+    DetailPrint "No se pudo copiar el mod (¿el juego está abierto?). Cierra el juego y vuelve a instalar."
+    MessageBox MB_ICONEXCLAMATION "No se pudo copiar el mod a:$\r$\n$GameDir\BepInEx\plugins$\r$\n$\r$\nCierra el juego y vuelve a correr el instalador."
+  ${Else}
+    DetailPrint "Mod copiado a $GameDir\BepInEx\plugins"
+    WriteRegStr HKCU "Software\${APPKEY}" "GameDir" "$GameDir"
+  ${EndIf}
   done:
 SectionEnd
 
+; ---------- carpeta del juego ----------
+Function .onInit
+  ; 1) la que escogiste la vez pasada
+  ReadRegStr $GameDir HKCU "Software\${APPKEY}" "GameDir"
+  ${If} $GameDir != ""
+  ${AndIf} ${FileExists} "$GameDir\BepInEx\*.*"
+    Return
+  ${EndIf}
+  StrCpy $GameDir ""
+  ; 2) la biblioteca principal de Steam
+  ReadRegStr $0 HKCU "Software\Valve\Steam" "SteamPath"
+  ${If} $0 != ""
+    FindFirst $1 $2 "$0\steamapps\common\Castlevania*"
+    ${DoWhile} $2 != ""
+      ${If} ${FileExists} "$0\steamapps\common\$2\BepInEx\*.*"
+        StrCpy $GameDir "$0\steamapps\common\$2"
+        ${Break}
+      ${EndIf}
+      FindNext $1 $2
+    ${Loop}
+    FindClose $1
+  ${EndIf}
+FunctionEnd
+
+Function GamePagePre
+  ${IfNot} ${SectionIsSelected} ${SecMod}
+    Abort ; no se muestra si no vas a copiar el mod
+  ${EndIf}
+FunctionEnd
+
+Function GamePageLeave
+  ; si escogiste BepInEx o plugins por error, se sube a la carpeta del juego
+  ${GetFileName} "$GameDir" $0
+  ${If} $0 == "plugins"
+    ${GetParent} "$GameDir" $GameDir
+    ${GetFileName} "$GameDir" $0
+  ${EndIf}
+  ${If} $0 == "BepInEx"
+    ${GetParent} "$GameDir" $GameDir
+  ${EndIf}
+  ${IfNot} ${FileExists} "$GameDir\GameAssembly.dll"
+    MessageBox MB_ICONEXCLAMATION "Esa carpeta no parece ser la del juego (no tiene GameAssembly.dll).$\r$\n$\r$\nEscoge la carpeta donde está el .exe de Castlevania: Belmont's Curse."
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$GameDir\BepInEx\*.*"
+    MessageBox MB_ICONEXCLAMATION|MB_YESNO "Esa carpeta no tiene BepInEx instalado, así que el mod no va a cargar todavía.$\r$\n$\r$\n¿Copiar el mod de todas formas?" IDYES +2
+    Abort
+  ${EndIf}
+FunctionEnd
+
 LangString DESC_Main ${LANG_SPANISH} "El programa, la guía completa y los archivos del mod."
 LangString DESC_Desktop ${LANG_SPANISH} "Crea un acceso directo en el escritorio."
-LangString DESC_Mod ${LANG_SPANISH} "Si el juego ya tiene BepInEx 6 instalado, copia CVLiveTracker.dll a BepInEx\plugins."
+LangString DESC_Mod ${LANG_SPANISH} "Copia CVLiveTracker.dll a BepInEx\plugins del juego. Te deja escoger la carpeta del juego (sirve si está en D:, otra biblioteca de Steam, etc.)."
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} $(DESC_Main)
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} $(DESC_Desktop)
