@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en" class="cv-app cv-shell-root">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Castlevania Tracker</title>
+<link rel="icon" href="../assets/cv-app-icon-64.png" type="image/png">
+<link rel="stylesheet" href="../assets/Base.FDofeug_.css">
+<link rel="stylesheet" href="../assets/cv-shell.css">
+</head>
+<body class="sh">
+  <aside class="sh-rail" aria-label="Navigation">
+    <div class="sh-brand">
+      <img src="../assets/cv-app-icon-64.png" alt="" width="34" height="34">
+      <div><b>Castlevania Tracker</b><small>Belmont's Curse</small></div>
+    </div>
+    <button type="button" class="sh-search-btn" data-sh="search">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
+      <span>Search</span><kbd>Ctrl K</kbd>
+    </button>
+    <nav id="sh-nav" class="sh-nav"></nav>
+    <div id="sh-status" class="sh-status" aria-live="polite"></div>
+  </aside>
+  <main class="sh-main">
+    <div class="sh-progress" id="sh-progress"></div>
+    <div class="sh-panes" id="sh-panes"></div>
+  </main>
+  <div class="sh-search" id="sh-search" hidden>
+    <div class="sh-search-box" role="dialog" aria-label="Search">
+      <input id="sh-search-input" type="search" placeholder="Search pages: bosses, weapons, relics, areas…" autocomplete="off" spellcheck="false">
+      <ul id="sh-search-results" class="sh-search-results" role="listbox"></ul>
+      <p class="sh-search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move · <kbd>Enter</kbd> to open · <kbd>Esc</kbd> to close</p>
+    </div>
+  </div>
+  <script type="module" src="../assets/cv-shell.js"></script>
+</body>
+</html>

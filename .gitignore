@@ -1,0 +1,32 @@
+# Third-party content — never commit
+site/
+castlevania-belmonts-curse/
+cv-wtd-data.js
+cv-shell-data.js
+installer/stage/
+installer/out/
+
+# Game files and personal data
+*.sav
+*.log
+GameAssembly.dll
+global-metadata.dat
+il2cpp_data/
+cv-live*.json
+cv-live-diagnostics.txt
+settings.json
+
+# Build output
+bin/
+obj/
+*.exe
+*.pdb
+*.nupkg
+*.zip
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vs/
+.vscode/
+__pycache__/

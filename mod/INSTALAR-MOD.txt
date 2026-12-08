@@ -1,0 +1,45 @@
+CV LIVE TRACKER — tu ubicación en vivo en el Interactive Map
+=============================================================
+
+Qué hace: mientras juegas, le dice al tracker en qué sala estás y qué has conseguido.
+- El punto "YOU" del mapa cambia de sala y de región al momento.
+- Desde la versión 1.1, el checklist y What to do? se actualizan al conseguir algo
+  (objetos, libros, fragmentos, jefes, secretos, puertas), sin esperar a que el juego guarde.
+  Los objetos del mundo se marcan como tarde al salir de la sala.
+No cambia nada del juego: solo lee la sala actual y la posición de la cámara.
+
+1) INSTALAR BEPINEX (una sola vez)
+   - Descarga BepInEx 6 para juegos IL2CPP de 64 bits:
+       https://builds.bepinex.dev/projects/bepinex_be
+     Elige el archivo  BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.793+....zip
+     (si hay uno más nuevo también sirve)
+   - En Steam: clic derecho en el juego > Administrar > Ver archivos locales.
+   - Descomprime el zip DENTRO de esa carpeta (junto al .exe del juego).
+     Debe quedar una carpeta "BepInEx" y un archivo "winhttp.dll" al lado del .exe.
+   - Abre el juego una vez y llega al menú principal. La primera vez tarda varios
+     minutos (BepInEx prepara todo). Luego ciérralo.
+
+2) INSTALAR EL MOD
+   - Copia CVLiveTracker.dll a:   <carpeta del juego>\BepInEx\plugins\
+
+3) USAR
+   - Abre Castlevania Tracker (se conecta solo a tu save).
+   - Abre el juego. En el Interactive Map la barra de arriba dirá "Live in-game · <sala>".
+   - Con "Follow" activado, el mapa cambia solo de región cuando tú cambias.
+
+SI NO FUNCIONA
+   - Busca el archivo  <carpeta del juego>\BepInEx\cv-live-diagnostics.txt
+     y mándamelo. Ahí dice qué encontró el mod dentro del juego.
+   - También sirve  <carpeta del juego>\BepInEx\LogOutput.log
+   - Si BepInEx se queja de "Unity base libraries" la primera vez, mándame ese log.
+
+DESINSTALAR
+   - Borra CVLiveTracker.dll de BepInEx\plugins (o borra "winhttp.dll" para
+     desactivar BepInEx entero). Steam > Verificar integridad deja el juego limpio.
+
+El código fuente está en la carpeta source\.
+
+OPCIONES (BepInEx\config\cv.belmontscurse.livetracker.cfg, se crea al primer arranque)
+   - LiveCompletion = false  apaga el progreso al instante (queda solo la ubicación).
+   - UseGeneratePlayerSave: apagado, no se usa desde la 1.1.1.
+

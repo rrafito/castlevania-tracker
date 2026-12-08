@@ -1,0 +1,40 @@
+/* Modo app (ventana de CV Belmont's Curse Tracker): más compacto y sin controles de "web móvil" */
+html.cv-app { font-size: 17px; }
+@media (width <= 960px) { html.cv-app { font-size: 15px; } }
+html.cv-app, html.cv-app body { overscroll-behavior: none; }
+html.cv-app ::selection { background: oklch(60% .12 73 / .35); }
+html.cv-app * { scrollbar-width: thin; scrollbar-color: oklch(40% .015 255) transparent; }
+
+/* el menú lateral siempre visible a partir de 1100 px, como una app */
+@media (width >= 1100px) {
+  html.cv-app .sidebar[data-sidebar="menu"] {
+    visibility: visible;
+    position: sticky;
+    translate: none;
+    transform: none;
+    background: var(--color-base-100);
+    border-right: 1px solid oklch(100% 0 0 / .06);
+    width: 15rem;
+  }
+  html.cv-app .mobile-control { display: none !important; }
+  html.cv-app .backdrop { display: none !important; }
+}
+/* el pie de página de la web no hace falta en la app */
+html.cv-app main > footer, html.cv-app .wtd-main footer { display: none; }
+html.cv-app .wtd.pb-36, html.cv-app section.pb-36 { padding-bottom: 3rem; }
+html.cv-app .wtd.pt-12 { padding-top: 1.6rem; }
+html.cv-app .wtd nav.mb-12 { margin-bottom: 1rem; }
+/* el toast y la barra del mapa no chocan con el menú móvil (que no existe aquí) */
+html.cv-app .wtd-toast { bottom: 1.5em; }
+@media (width >= 1100px) { html.cv-app .cvl-float { top: 1rem; bottom: auto; } }
+
+/* ---------- páginas dentro del shell de la app ---------- */
+html.cv-embed { font-size: 16px; }
+html.cv-embed .sidebar[data-sidebar="menu"],
+html.cv-embed .mobile-control,
+html.cv-embed .backdrop,
+html.cv-embed main > footer { display: none !important; }
+html.cv-embed .page-container { max-width: none; }
+html.cv-embed body { background: var(--color-base-100); }
+html.cv-embed .cvl-float a[href*="what-to-do"] { display: none; }
+@media (width >= 760px) { html.cv-embed .cvl-float { top: 1rem; bottom: auto; } }

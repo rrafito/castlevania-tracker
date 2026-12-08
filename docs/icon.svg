@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5a0f1c"/>
+      <stop offset="1" stop-color="#14080c"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffe7a3"/>
+      <stop offset=".5" stop-color="#e2b24f"/>
+      <stop offset="1" stop-color="#9c6a1c"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".42" r=".5">
+      <stop offset="0" stop-color="#ffcf6b" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#ffcf6b" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg)"/>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="none" stroke="#e2b24f" stroke-opacity=".55" stroke-width="6"/>
+  <!-- luna -->
+  <path d="M188 40a40 40 0 1 0 22 70a32 32 0 1 1-22-70z" fill="#f3e6c4" opacity=".9"/>
+  <circle cx="128" cy="118" r="96" fill="url(#glow)"/>
+  <!-- cruz con puntas ensanchadas -->
+  <path fill="url(#gold)" stroke="#2a0a10" stroke-width="5" stroke-linejoin="round"
+    d="M112 30 L144 30 L138 92 L198 86 L198 118 L138 112 L146 220 L128 236 L110 220 L118 112 L58 118 L58 86 L118 92 Z"/>
+  <!-- gema -->
+  <circle cx="128" cy="102" r="13" fill="#c2182f" stroke="#2a0a10" stroke-width="4"/>
+  <circle cx="124" cy="98" r="4" fill="#ff8a9a"/>
+</svg>

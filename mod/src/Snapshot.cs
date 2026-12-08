@@ -1,0 +1,281 @@
+// Foto en vivo de la partida: arma el mismo JSON que el .sav con el estado actual del juego,
+// sin esperar a que el juego guarde. Solo lee: nunca escribe el save ni cambia la partida.
+//
+// Usa SaveLogic del juego:
+//   _currentSave        -> la partida tal como se guardó por última vez (GlobalSave)
+//   GeneratePlayerSave() -> el estado actual del jugador (jefes, objetos, salas, puertas, secretos)
+//   RuntimeWorldSave    -> el estado actual del mundo donde estás (objetos recogidos, estatuas…)
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net.Http;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using HarmonyLib;
+using Il2CppInterop.Runtime.InteropTypes;
+
+namespace CVLiveTracker;
+
+public static class Snapshot
+{
+    static Type tSaveLogic, tJson, tWorldVar, tRedWine, tExplorer, tProgress, tObject;
+    static MethodInfo mFindOfType;
+    static object explorer, progress;
+    static float playerScan = -99;
+    static MethodInfo mToJson, mGenerate, mWorldKey;
+    static object saveLogic;
+    static float lastRun = -99;
+    static string lastHash = "";
+    static bool sending, diagDone, warnedNoLogic;
+    static int errors;
+    static readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(3) };
+
+    const BindingFlags All = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+
+    public static void Init(Harmony harmony)
+    {
+        tSaveLogic = Tracker.FindType("SaveLogic");
+        tJson = Tracker.FindType("JsonUtility", "UnityEngine");
+        mToJson = tJson?.GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .FirstOrDefault(m => m.Name == "ToJson" && m.GetParameters().Length == 1 && !m.IsGenericMethod);
+        Tracker.Diag($"snapshot: SaveLogic={(tSaveLogic == null ? "MISSING" : tSaveLogic.FullName)} JsonUtility.ToJson={(mToJson != null ? "OK" : "MISSING")}");
+        if (tSaveLogic == null) return;
+
+        foreach (var m in tSaveLogic.GetMethods(All).Where(m => m.Name.Contains("GeneratePlayerSave") || m.Name.Contains("WorldSaveKey") || m.Name == "get_CurrentSave" || m.Name == "get_RuntimeWorldSave"))
+            Tracker.Diag($"  SaveLogic.{m.Name}({string.Join(", ", m.GetParameters().Select(p => p.ParameterType.Name + " " + p.Name))}) -> {m.ReturnType.Name}{(m.IsStatic ? " [static]" : "")}");
+
+        mGenerate = tSaveLogic.GetMethods(All).FirstOrDefault(m => m.Name == "GeneratePlayerSave" && m.GetParameters().Length == 0 && !m.IsStatic);
+        mWorldKey = tSaveLogic.GetMethods(All).FirstOrDefault(m => m.Name == "GetCurrentWorldSaveKey" && m.GetParameters().Length == 0);
+
+        // 1.1.1: sin parches sobre SaveLogic (la 1.1 cerraba el juego al cargar).
+        // La instancia se busca leyendo, desde el hilo principal, la variable del mundo actual.
+        tWorldVar = Tracker.FindType("WorldInstanceVariable", "MotherBase.RoomDesigner");
+        tRedWine = Tracker.FindType("RedWineWorldInstance", "RoomManager");
+        tExplorer = Tracker.FindType("ExplorerComponent");
+        tProgress = Tracker.FindType("CharacterProgressionComponent");
+        tObject = Tracker.FindType("Object", "UnityEngine");
+        mFindOfType = tObject?.GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .FirstOrDefault(m => m.Name == "FindObjectsOfType" && !m.IsGenericMethod && m.GetParameters().Length == 1);
+        Tracker.Diag($"snapshot: WorldInstanceVariable={(tWorldVar != null ? "OK" : "MISSING")} RedWineWorldInstance={(tRedWine != null ? "OK" : "MISSING")} Explorer={(tExplorer != null ? "OK" : "MISSING")} Progression={(tProgress != null ? "OK" : "MISSING")} FindObjectsOfType={(mFindOfType != null ? "OK" : "MISSING")}");
+    }
+
+    // se llama desde Tracker.Tick (hilo principal del juego)
+    public static void Tick(float now)
+    {
+        if (!Plugin.LiveCompletion.Value || mToJson == null || tSaveLogic == null) return;
+        if (now - lastRun < Plugin.SnapshotSeconds.Value) return;
+        lastRun = now;
+        // nada durante cargas: la sala tiene que llevar al menos 4 s igual
+        if (string.IsNullOrEmpty(Tracker.CurrentRoom) || now - Tracker.RoomSince < 4f) return;
+        if (saveLogic == null)
+        {
+            TryFindInstance();
+            if (saveLogic == null)
+            {
+                if (!warnedNoLogic && now > 60) { warnedNoLogic = true; Tracker.Diag("snapshot: SaveLogic instance not found yet"); Tracker.FlushPublic(); }
+                return;
+            }
+        }
+        try
+        {
+            var json = Build();
+            if (json == null) return;
+            var forHash = System.Text.RegularExpressions.Regex.Replace(json, "\"(playTimeInSeconds|totalPlaytime|saveDate)\":[^,}]*", "");
+            var hash = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(forHash)))[..16];
+            if (hash == lastHash) return;
+            lastHash = hash;
+            Post(json, hash);
+        }
+        catch (Exception e)
+        {
+            if (errors++ < 5) { Tracker.Diag("snapshot error: " + e); Tracker.FlushPublic(); }
+        }
+    }
+
+    static void TryFindInstance()
+    {
+        try
+        {
+            foreach (var v in Tracker.FindAllPublic(tWorldVar))
+            {
+                var wi = Get(v, "CurrentValue");
+                if (wi is not Il2CppObjectBase b || b.Pointer == IntPtr.Zero || tRedWine == null) continue;
+                var rw = tRedWine.GetConstructor(new[] { typeof(IntPtr) })?.Invoke(new object[] { b.Pointer });
+                var sl = Get(rw, "saveLogic");
+                if (sl != null) { saveLogic = sl; Tracker.Diag($"snapshot: SaveLogic found via world instance ('{Get(v, "name")}')"); Tracker.FlushPublic(); return; }
+            }
+        }
+        catch (Exception e) { if (errors++ < 5) Tracker.Diag("find SaveLogic failed: " + e.Message); }
+    }
+
+    static object FindLive(Type t)
+    {
+        if (t == null || mFindOfType == null) return null;
+        try
+        {
+            var il2 = typeof(Il2CppInterop.Runtime.Il2CppType).GetMethod("From", new[] { typeof(Type) })?.Invoke(null, new object[] { t });
+            if (mFindOfType.Invoke(null, new[] { il2 }) is System.Collections.IEnumerable arr)
+            {
+                var ctor = t.GetConstructor(new[] { typeof(IntPtr) });
+                foreach (var o in arr) if (o is Il2CppObjectBase b && ctor != null) return ctor.Invoke(new object[] { b.Pointer });
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    // reemplaza playerSave[key] por el campo en vivo del componente, si se puede serializar igual que en el save
+    static bool ReplaceFromComponent(JsonObject ps, object comp, string field, string key)
+    {
+        try
+        {
+            var val = Get(comp, field);
+            if (val == null) return false;
+            var j = ToJson(val);
+            if (string.IsNullOrEmpty(j)) return false;
+            var node = JsonNode.Parse(j) as JsonObject;
+            if (node == null || node["m_keys"] is not JsonArray k || node["m_values"] is not JsonArray) return false;
+            if (k.Count == 0 && ps[key] is JsonObject old && old["m_keys"] is JsonArray ok && ok.Count > 0) return false; // vacío sospechoso
+            ps[key] = node;
+            return true;
+        }
+        catch { return false; }
+    }
+
+    static object Get(object o, string name)
+    {
+        if (o == null) return null;
+        var t = o.GetType();
+        var p = t.GetProperty(name, All);
+        if (p != null && p.GetIndexParameters().Length == 0) return p.GetValue(o);
+        var f = t.GetField(name, All);
+        return f?.GetValue(o);
+    }
+
+    static string ToJson(object o) => o == null ? null : mToJson.Invoke(null, new[] { o }) as string;
+
+    static string Build()
+    {
+        var cur = Get(saveLogic, "CurrentSave") ?? Get(saveLogic, "_currentSave");
+        if (cur == null) return null; // aún en el menú
+        var baseJson = ToJson(cur);
+        if (string.IsNullOrEmpty(baseJson)) return null;
+        var root = JsonNode.Parse(baseJson) as JsonObject;
+        if (root == null) return null;
+
+        // jugador: estado actual
+        string psJson = null;
+        if (mGenerate != null && Plugin.UseGeneratePlayerSave.Value)
+        {
+            try { psJson = ToJson(mGenerate.Invoke(saveLogic, null)); }
+            catch (Exception e) { if (errors++ < 5) Tracker.Diag("GeneratePlayerSave failed: " + (e.InnerException ?? e).Message); }
+        }
+        if (!string.IsNullOrEmpty(psJson))
+        {
+            var ps = JsonNode.Parse(psJson);
+            if (ps is JsonObject pso && pso.ContainsKey("playTimeInSeconds")) root["playerSave"] = ps;
+        }
+        // salas/secretos/puertas y jefes en vivo, leyendo los componentes del personaje
+        string liveParts = "";
+        if (root["playerSave"] is JsonObject psObj)
+        {
+            if (lastRun - playerScan > 10f || explorer == null || progress == null)
+            {
+                playerScan = lastRun;
+                explorer = FindLive(tExplorer) ?? explorer;
+                progress = FindLive(tProgress) ?? progress;
+            }
+            if (explorer != null && ReplaceFromComponent(psObj, explorer, "worldRoomExplorationStates", "worldRoomExplorationStates")) liveParts += " rooms";
+            if (progress != null && ReplaceFromComponent(psObj, progress, "characterProgressionSteps", "characterProgressionSteps")) liveParts += " bosses";
+        }
+
+        // mundo actual: estado en vivo
+        var rws = Get(saveLogic, "RuntimeWorldSave") ?? Get(saveLogic, "_runtimeWorldSave");
+        string key = null;
+        try { key = mWorldKey?.Invoke(saveLogic, null) as string; } catch { }
+        if (rws != null && !string.IsNullOrEmpty(key) && root["worldSaves"] is JsonObject ws &&
+            ws["m_keys"] is JsonArray keys && ws["m_values"] is JsonArray vals)
+        {
+            var rwsJson = ToJson(rws);
+            if (!string.IsNullOrEmpty(rwsJson))
+            {
+                int idx = -1;
+                for (int i = 0; i < keys.Count; i++) if (keys[i]?.GetValue<string>() == key) { idx = i; break; }
+                // 1.1.2: el mundo en vivo se SUMA al guardado (antes lo reemplazaba y se perdían objetos)
+                bool asString = idx >= 0 && vals[idx] is JsonValue jv && jv.TryGetValue<string>(out _);
+                var live = JsonNode.Parse(rwsJson) as JsonObject;
+                JsonObject merged;
+                if (idx >= 0)
+                {
+                    var baseNode = asString ? JsonNode.Parse(vals[idx]!.GetValue<string>()) : Clone(vals[idx]);
+                    merged = baseNode as JsonObject ?? new JsonObject();
+                    MergeEntities(merged, live);
+                }
+                else merged = live ?? new JsonObject();
+                JsonNode val = asString ? JsonValue.Create(merged.ToJsonString()) : merged;
+                if (idx >= 0) vals[idx] = val;
+                else { keys.Add(key); vals.Add(val); }
+            }
+        }
+
+        if (!diagDone)
+        {
+            diagDone = true;
+            Tracker.Diag($"snapshot: first build OK · base {baseJson.Length} chars · playerSave {(psJson == null ? "from last save" : "live")} · live parts:{(liveParts == "" ? " none" : liveParts)} · world key '{key}' · runtime world {(rws != null ? "yes" : "no")}");
+            Tracker.FlushPublic();
+        }
+        return root.ToJsonString();
+    }
+
+    static JsonNode Clone(JsonNode n) => n == null ? null : JsonNode.Parse(n.ToJsonString());
+
+    static void MergeEntities(JsonObject into, JsonObject live)
+    {
+        if (live == null) return;
+        if (into["savableEntityStates"] is not JsonObject a || live["savableEntityStates"] is not JsonObject b) return;
+        if (a["m_keys"] is not JsonArray ak || a["m_values"] is not JsonArray av || b["m_keys"] is not JsonArray bk || b["m_values"] is not JsonArray bv) return;
+        var pos = new Dictionary<string, int>();
+        for (int i = 0; i < ak.Count; i++) { var k = ak[i]?.GetValue<string>(); if (k != null) pos[k] = i; }
+        for (int i = 0; i < bk.Count && i < bv.Count; i++)
+        {
+            var k = bk[i]?.GetValue<string>();
+            if (k == null) continue;
+            var v = Clone(bv[i]);
+            if (pos.TryGetValue(k, out var at)) av[at] = v;
+            else { ak.Add(k); av.Add(v); pos[k] = ak.Count - 1; }
+        }
+        // el contador de completado: el mayor de los dos (nunca menos que lo guardado)
+        try
+        {
+            int c1 = into["currentCompletionItemCount"]?.GetValue<int>() ?? 0;
+            int c2 = live["currentCompletionItemCount"]?.GetValue<int>() ?? 0;
+            into["currentCompletionItemCount"] = Math.Max(c1, c2);
+        }
+        catch { }
+    }
+
+    static void Post(string json, string hash)
+    {
+        if (sending) return;
+        sending = true;
+        var port = Tracker.PortPublic;
+        Task.Run(async () =>
+        {
+            try
+            {
+                var req = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{port}/api/livesave")
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json"),
+                };
+                req.Headers.Add("X-Hash", hash);
+                await http.SendAsync(req);
+            }
+            catch { lastHash = ""; }
+            finally { sending = false; }
+        });
+    }
+}
