@@ -25,6 +25,8 @@ public static class Snapshot
     static Type tSaveLogic, tJson, tWorldVar, tRedWine, tExplorer, tProgress, tObject;
     static MethodInfo mFindOfType;
     static object explorer, progress;
+    static Type tSavable;
+    static MethodInfo mKeyState;
     static float playerScan = -99;
     static MethodInfo mToJson, mGenerate, mWorldKey;
     static object saveLogic;
@@ -58,6 +60,11 @@ public static class Snapshot
         tExplorer = Tracker.FindType("ExplorerComponent");
         tProgress = Tracker.FindType("CharacterProgressionComponent");
         tObject = Tracker.FindType("Object", "UnityEngine");
+        tSavable = Tracker.FindType("SavableEntityBase");
+        mKeyState = tSavable?.GetMethods(All).FirstOrDefault(m => m.Name == "GetSaveKeyAndState");
+        if (mKeyState != null)
+            Tracker.Diag($"snapshot: SavableEntityBase.GetSaveKeyAndState({string.Join(", ", mKeyState.GetParameters().Select(p => (p.IsOut ? "out " : "") + p.ParameterType.Name))}) -> {mKeyState.ReturnType.Name}");
+        else Tracker.Diag("snapshot: SavableEntityBase.GetSaveKeyAndState MISSING");
         mFindOfType = tObject?.GetMethods(BindingFlags.Public | BindingFlags.Static)
             .FirstOrDefault(m => m.Name == "FindObjectsOfType" && !m.IsGenericMethod && m.GetParameters().Length == 1);
         Tracker.Diag($"snapshot: WorldInstanceVariable={(tWorldVar != null ? "OK" : "MISSING")} RedWineWorldInstance={(tRedWine != null ? "OK" : "MISSING")} Explorer={(tExplorer != null ? "OK" : "MISSING")} Progression={(tProgress != null ? "OK" : "MISSING")} FindObjectsOfType={(mFindOfType != null ? "OK" : "MISSING")}");
@@ -274,6 +281,21 @@ public static class Snapshot
                 }
                 else merged = live ?? new JsonObject();
                 JsonNode val = asString ? JsonValue.Create(merged.ToJsonString()) : merged;
+                // sobreponer las entidades vivas de la sala actual
+                var liveEnts = LiveRoomEntities();
+                if (liveEnts.Count > 0 && merged["savableEntityStates"] is JsonObject se && se["m_keys"] is JsonArray sk && se["m_values"] is JsonArray svs)
+                {
+                    bool strVals = svs.Count > 0 && svs[0] is JsonValue sv0 && sv0.TryGetValue<string>(out _);
+                    var pos = new Dictionary<string, int>();
+                    for (int q = 0; q < sk.Count; q++) { var kk = sk[q]?.GetValue<string>(); if (kk != null) pos[kk] = q; }
+                    foreach (var (ek, est) in liveEnts)
+                    {
+                        JsonNode nv;
+                        try { nv = strVals ? JsonValue.Create(est) : JsonNode.Parse(est); } catch { continue; }
+                        if (pos.TryGetValue(ek, out var at)) svs[at] = nv; else { sk.Add(ek); svs.Add(nv); }
+                    }
+                    if (asString) val = JsonValue.Create(merged.ToJsonString());
+                }
                 if (idx >= 0) vals[idx] = val;
                 else { keys.Add(key); vals.Add(val); }
             }
@@ -286,6 +308,52 @@ public static class Snapshot
             Tracker.FlushPublic();
         }
         return root.ToJsonString();
+    }
+
+    // 1.1.4: el juego solo pasa al mundo lo de la sala cuando sales de ella.
+    // Aquí se leen las entidades vivas de la sala actual (cofres, libros, fragmentos…).
+    static List<(string key, string state)> LiveRoomEntities()
+    {
+        var list = new List<(string, string)>();
+        if (tSavable == null || mFindOfType == null || mKeyState == null) return list;
+        System.Collections.IEnumerable arr;
+        try
+        {
+            var il2 = typeof(Il2CppInterop.Runtime.Il2CppType).GetMethod("From", new[] { typeof(Type) })?.Invoke(null, new object[] { tSavable });
+            arr = mFindOfType.Invoke(null, new[] { il2 }) as System.Collections.IEnumerable;
+        }
+        catch (Exception e) { DiagOnce("savfind", "live entities: find failed " + e.Message); return list; }
+        if (arr == null) return list;
+        var ctor = tSavable.GetConstructor(new[] { typeof(IntPtr) });
+        var ps = mKeyState.GetParameters();
+        int n = 0, bad = 0;
+        foreach (var o in arr)
+        {
+            if (o is not Il2CppObjectBase b || ctor == null) continue;
+            var ent = ctor.Invoke(new object[] { b.Pointer });
+            try
+            {
+                string key = null, state = null;
+                if (ps.Length == 2 && ps[0].IsOut && ps[1].IsOut)
+                {
+                    var args = new object[2];
+                    mKeyState.Invoke(ent, args);
+                    key = args[0]?.ToString(); state = args[1]?.ToString();
+                }
+                else if (ps.Length == 0)
+                {
+                    var r = mKeyState.Invoke(ent, null);
+                    key = (Get(r, "Item1") ?? Get(r, "Key") ?? Get(r, "key"))?.ToString();
+                    state = (Get(r, "Item2") ?? Get(r, "Value") ?? Get(r, "value"))?.ToString();
+                }
+                if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(state)) { bad++; continue; }
+                list.Add((key, state));
+                n++;
+            }
+            catch (Exception e) { bad++; DiagOnce("savcall", "live entities: call failed " + (e.InnerException ?? e).Message); }
+        }
+        DiagOnce("savok", $"live entities: {n} read, {bad} skipped (example: {(list.Count > 0 ? list[0].Item1 + " = " + list[0].Item2 : "none")})");
+        return list;
     }
 
     static JsonNode Clone(JsonNode n) => n == null ? null : JsonNode.Parse(n.ToJsonString());
