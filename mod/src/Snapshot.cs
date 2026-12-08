@@ -129,21 +129,77 @@ public static class Snapshot
     }
 
     // reemplaza playerSave[key] por el campo en vivo del componente, si se puede serializar igual que en el save
+    static readonly HashSet<string> diagFields = new();
+    static void DiagOnce(string key, string msg)
+    {
+        if (diagFields.Add(key)) { Tracker.Diag(msg); Tracker.FlushPublic(); }
+    }
+
+    // reemplaza playerSave[key] por el campo en vivo del componente.
+    // 1.1.3: si el campo es un Dictionary del juego (JsonUtility no lo serializa), se recorre a mano.
     static bool ReplaceFromComponent(JsonObject ps, object comp, string field, string key)
     {
         try
         {
             var val = Get(comp, field);
-            if (val == null) return false;
+            if (val == null) { DiagOnce(field, $"live {field}: null on {comp.GetType().Name}"); return false; }
+            JsonObject node = null;
             var j = ToJson(val);
-            if (string.IsNullOrEmpty(j)) return false;
-            var node = JsonNode.Parse(j) as JsonObject;
-            if (node == null || node["m_keys"] is not JsonArray k || node["m_values"] is not JsonArray) return false;
-            if (k.Count == 0 && ps[key] is JsonObject old && old["m_keys"] is JsonArray ok && ok.Count > 0) return false; // vacío sospechoso
+            if (!string.IsNullOrEmpty(j) && JsonNode.Parse(j) is JsonObject n1 && n1["m_keys"] is JsonArray) node = n1;
+            string how = "JsonUtility";
+            if (node == null) { node = FromDictionary(val, ps[key] as JsonObject); how = "dictionary"; }
+            if (node == null || node["m_keys"] is not JsonArray k || node["m_values"] is not JsonArray)
+            {
+                DiagOnce(field, $"live {field}: unreadable ({val.GetType().FullName}) json='{(j ?? "").Substring(0, Math.Min(80, (j ?? "").Length))}'");
+                return false;
+            }
+            if (ps[key] is JsonObject old && old["m_keys"] is JsonArray ok && k.Count < ok.Count / 2)
+            {
+                DiagOnce(field + "small", $"live {field}: {k.Count} entries vs {ok.Count} saved, ignored");
+                return false;
+            }
+            DiagOnce(field + "ok", $"live {field}: OK via {how} ({k.Count} entries, {val.GetType().Name})");
             ps[key] = node;
             return true;
         }
-        catch { return false; }
+        catch (Exception e) { DiagOnce(field + "err", $"live {field}: error {e.GetType().Name}: {e.Message}"); return false; }
+    }
+
+    // Il2CppSystem.Collections.Generic.Dictionary<K,V> -> { m_keys, m_values } con el mismo formato que el save
+    static JsonObject FromDictionary(object dict, JsonObject saved)
+    {
+        var t = dict.GetType();
+        var mEnum = t.GetMethod("GetEnumerator", Type.EmptyTypes);
+        if (mEnum == null) return null;
+        var en = mEnum.Invoke(dict, null);
+        if (en == null) return null;
+        var mNext = en.GetType().GetMethod("MoveNext", Type.EmptyTypes);
+        var pCur = en.GetType().GetProperty("Current");
+        if (mNext == null || pCur == null) return null;
+        // ¿el save guarda los valores como texto JSON o como número?
+        bool valuesAsString = saved?["m_values"] is JsonArray sv && sv.Count > 0 && sv[0] is JsonValue v0 && v0.TryGetValue<string>(out _);
+        var keys = new JsonArray();
+        var vals = new JsonArray();
+        int guard = 0;
+        while ((bool)mNext.Invoke(en, null) && guard++ < 100000)
+        {
+            var kv = pCur.GetValue(en);
+            var k = Get(kv, "Key") ?? Get(kv, "key");
+            var v = Get(kv, "Value") ?? Get(kv, "value");
+            if (k == null) continue;
+            keys.Add(k.ToString());
+            if (v == null) { vals.Add(null); continue; }
+            var vt = v.GetType();
+            if (vt.IsPrimitive || vt.IsEnum) vals.Add(Convert.ToInt32(v));
+            else if (v is string str) vals.Add(str);
+            else
+            {
+                var vj = ToJson(v);
+                if (string.IsNullOrEmpty(vj)) return null;
+                vals.Add(valuesAsString ? JsonValue.Create(vj) : JsonNode.Parse(vj));
+            }
+        }
+        return new JsonObject { ["m_keys"] = keys, ["m_values"] = vals };
     }
 
     static object Get(object o, string name)
@@ -188,6 +244,7 @@ public static class Snapshot
                 playerScan = lastRun;
                 explorer = FindLive(tExplorer) ?? explorer;
                 progress = FindLive(tProgress) ?? progress;
+                DiagOnce("comps", $"live components: explorer={(explorer != null ? "found" : "not found")} progression={(progress != null ? "found" : "not found")}");
             }
             if (explorer != null && ReplaceFromComponent(psObj, explorer, "worldRoomExplorationStates", "worldRoomExplorationStates")) liveParts += " rooms";
             if (progress != null && ReplaceFromComponent(psObj, progress, "characterProgressionSteps", "characterProgressionSteps")) liveParts += " bosses";
