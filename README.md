@@ -1,6 +1,6 @@
 # Castlevania Tracker
 
-Unofficial desktop progress tracker for **Castlevania: Belmont's Curse** (Windows), inspired by the Hyrule Tracker.
+Unofficial desktop progress tracker for **Castlevania: Belmont's Curse** (Windows).
 
 - **What to do?** — what you can reach right now with your current abilities, region by region, with a zoomed map, how to get each item, requirements and rewards.
 - **Save sync** — reads your save file and updates the checklist, map and What to do? every time the game saves.
