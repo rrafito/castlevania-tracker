@@ -12,7 +12,7 @@ For personal use, I built a small free desktop tracker on top of a local copy of
 - sync with the game's save file, so the completion checklist and map update automatically;
 - an optional mod that shows the player's current room live on your interactive map.
 
-Other players have been interested, so I'd like to publish it on GitHub. Before sharing anything, I want to do it the right way, with your permission.
+I'd like to publish it on GitHub so other players can use it too. Before sharing anything, I want to do it the right way, with your permission.
 
 Right now the public repository contains **only my own code** and none of your content. Players would have to supply the guide data themselves, which makes it hard to use.
 
