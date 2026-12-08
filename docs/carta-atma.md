@@ -4,7 +4,7 @@
 
 Hi atma.gg team,
 
-My name is Rafael, and I'm a big fan of your Castlevania: Belmont's Curse guide. It's been my main companion while playing.
+My name is Rafito, and I'm a big fan of your Castlevania: Belmont's Curse guide. It's been my main companion while playing.
 
 For personal use, I built a small free desktop tracker on top of a local copy of your guide. It adds:
 
@@ -27,5 +27,5 @@ It's completely free, has no ads, and I'm happy to show you the project, change 
 Thanks for the amazing work on the guide.
 
 Best regards,
-Rafael
+rrafito
 GitHub: <your-github-username>
