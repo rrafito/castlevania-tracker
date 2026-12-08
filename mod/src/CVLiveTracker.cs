@@ -24,7 +24,7 @@ using Il2CppInterop.Runtime.InteropTypes;
 
 namespace CVLiveTracker;
 
-[BepInPlugin("cv.belmontscurse.livetracker", "CV Live Tracker", "1.1.4")]
+[BepInPlugin("cv.belmontscurse.livetracker", "CV Live Tracker", "1.1.5")]
 public class Plugin : BasePlugin
 {
     internal static ManualLogSource L;
@@ -98,7 +98,7 @@ public static class Tracker
     {
         diagPath = diagFile;
         jsonPath = jsonFile;
-        Diag($"CV Live Tracker 1.1.4 — {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        Diag($"CV Live Tracker 1.1.5 — {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         asms = AppDomain.CurrentDomain.GetAssemblies();
         tRoomVar = FindType("RoomVariable");
         tLevelVar = FindType("LevelIDVariable");
@@ -190,11 +190,12 @@ public static class Tracker
             }
             if (room != CurrentRoom) { CurrentRoom = room; RoomSince = now; }
             var cam = CameraPos();
-            var key = $"{room}|{level}|{(cam == null ? "" : $"{Math.Round(cam.Value.x)}:{Math.Round(cam.Value.y)}")}";
+            var me = Snapshot.PlayerPos(now);
+            var key = $"{room}|{level}|{(cam == null ? "" : $"{Math.Round(cam.Value.x)}:{Math.Round(cam.Value.y)}")}|{(me == null ? "" : $"{Math.Round(me[0] * 2)}:{Math.Round(me[1] * 2)}")}";
             if (key == lastSentKey && (DateTime.UtcNow - lastSentAt).TotalSeconds < 5) return;
             lastSentKey = key;
             lastSentAt = DateTime.UtcNow;
-            var json = Json(room, level, roomVarName, roomInfo, cam);
+            var json = Json(room, level, roomVarName, roomInfo, cam, me);
             if (Plugin.Verbose.Value) Plugin.L.LogInfo(json);
             try { File.WriteAllText(jsonPath, json); } catch { }
             Send(json);
@@ -361,7 +362,7 @@ public static class Tracker
         catch { return null; }
     }
 
-    static string Json(string room, string level, string varName, Dictionary<string, object> info, (double x, double y)? cam)
+    static string Json(string room, string level, string varName, Dictionary<string, object> info, (double x, double y)? cam, double[] player)
     {
         string S(string s) => s == null ? "null" : "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
         string A(double[] a) => a == null ? "null" : "[" + string.Join(",", a.Select(d => d.ToString(System.Globalization.CultureInfo.InvariantCulture))) + "]";
@@ -369,10 +370,11 @@ public static class Tracker
         sb.Append($"\"room\":{S(room)},\"level\":{S(level)},\"var\":{S(varName)},");
         sb.Append($"\"roomName\":{S(info != null && info.TryGetValue("instanceName", out var inn) ? inn as string : null)},\"world\":{S(info != null && info.TryGetValue("world", out var wn) ? wn as string : null)},");
         sb.Append($"\"camera\":{(cam == null ? "null" : A(new[] { cam.Value.x, cam.Value.y }))},");
+        sb.Append($"\"player\":{A(player)},");
         sb.Append($"\"roomWorldPos\":{A(info != null && info.TryGetValue("worldPos", out var wp) ? wp as double[] : null)},");
         sb.Append($"\"roomCoord\":{A(info != null && info.TryGetValue("coord", out var c) ? c as double[] : null)},");
         sb.Append($"\"roomSize\":{A(info != null && info.TryGetValue("size", out var sz) ? sz as double[] : null)},");
-        sb.Append($"\"t\":{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},\"mod\":\"1.1.4\"}}");
+        sb.Append($"\"t\":{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},\"mod\":\"1.1.5\"}}");
         return sb.ToString();
     }
 

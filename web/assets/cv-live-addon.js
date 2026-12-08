@@ -2,6 +2,7 @@
 import DATA from './cv-wtd-data.js';
 import { KEYS, store, LiveSave, modLive } from './cv-save.js';
 import { resolveRoom } from './cv-live-addon-core.js';
+import { project, sampleRoom, samplePick } from './cv-pos.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const live = new LiveSave(DATA.checklist);
@@ -49,7 +50,13 @@ const regionName = (id) => DATA.regions.find((r) => r.id === id)?.name ?? id;
 export function whereAmI() {
   const ml = modLive();
   const mid = ml ? resolveRoom(ml.room, ml.roomName) : null;
-  if (mid) return { ...DATA.rooms[mid], roomId: mid, at: ml.at, how: 'game, live', exact: true, live: true };
+  if (mid) {
+    // 1.1.5: posición real del personaje dentro de la sala (cuando el mapa ya está calibrado)
+    const p = ml.player ?? null;
+    const xy = p ? project(mid, p) : null;
+    const base = { ...DATA.rooms[mid], roomId: mid, at: ml.at, how: 'game, live', exact: true, live: true };
+    return xy ? { ...base, x: xy[0], y: xy[1], precise: true } : base;
+  }
   const sv = store.get(KEYS.save, null);
   const w = sv?.where;
   const room = w?.roomId ? DATA.rooms[w.roomId] : null;
@@ -136,7 +143,8 @@ function paintMe() {
     meMarker = null;
     return;
   }
-  const seen = me.live ? `live:${me.roomId}` : `${me.roomId}@${me.at}`;
+  const seen = me.live ? `live:${me.roomId}:${me.x},${me.y}` : `${me.roomId}@${me.at}`;
+  const sameRoom = meSeen !== null && meSeen.split(':').slice(0, 2).join(':') === `live:${me.roomId}`;
   const moved = meSeen !== null && seen !== meSeen;
   const first = meSeen === null;
   meSeen = seen;
@@ -161,11 +169,53 @@ function paintMe() {
     meMarker = new M.Marker(to, { icon, zIndexOffset: 2000, keyboard: false, title: 'You are here' }).addTo(M.map);
     meRegion = cur.id;
     if (moved && follow()) M.map.setView(to, Math.max(M.map.getZoom(), -0.5), { animate: false });
+  } else if (moved && sameRoom && me.live) {
+    // dentro de la misma sala: se desliza suave y la cámara solo se mueve si te acercas al borde
+    glide(meMarker, to, 420);
+    if (follow()) {
+      const b = M.map.getBounds();
+      const pad = 0.28;
+      const dLat = (b.getNorth() - b.getSouth()) * pad;
+      const dLng = (b.getEast() - b.getWest()) * pad;
+      if (to[0] > b.getNorth() - dLat || to[0] < b.getSouth() + dLat || to[1] > b.getEast() - dLng || to[1] < b.getWest() + dLng) {
+        M.map.panTo(to, { animate: true, duration: 0.6 });
+      }
+    }
   } else if (moved) {
     glide(meMarker, to);
     if (follow()) setTimeout(() => M.map.setView(to, M.map.getZoom(), { animate: true }), 50);
   }
-  meMarker.bindPopup(popupHtml(me));
+  if (!meMarker.isPopupOpen?.()) meMarker.bindPopup(popupHtml(me));
+}
+
+// ---------- calibración de la posición en vivo ----------
+let calRoom = null;
+let calSince = 0;
+function learnFromMod() {
+  const ml = modLive();
+  if (!ml?.player) return;
+  const rid = resolveRoom(ml.room, ml.roomName);
+  if (!rid) return;
+  const now = Date.now();
+  if (rid !== calRoom) {
+    calRoom = rid;
+    calSince = now;
+    return;
+  }
+  if (now - calSince < 1500) return; // recién entrado: la sala aún puede estar cambiando
+  sampleRoom(rid, ml.player);
+}
+let pickSeen = null;
+function learnFromPick(summary, added) {
+  if (!summary || summary.source !== 'mod' || !added?.length) return;
+  if (pickSeen === summary.snapHash) return;
+  pickSeen = summary.snapHash;
+  const ml = modLive();
+  if (!ml?.player) return;
+  const rid = resolveRoom(ml.room, ml.roomName);
+  if (!rid) return;
+  // solo cuando es una sola cosa nueva: así se sabe con seguridad dónde estabas
+  if (added.length === 1) samplePick(added[0], ml.player, rid);
 }
 
 function findMe() {
@@ -310,11 +360,19 @@ if (isChecklist) {
   if (window.__cvMap) startMe();
   else window.addEventListener('cv:map-ready', startMe, { once: true });
   window.addEventListener('storage', (e) => {
+    if (e.key === KEYS.mod) learnFromMod();
+    if (e.key === KEYS.save) {
+      try {
+        const sv = JSON.parse(e.newValue || 'null');
+        learnFromPick(sv, sv?.added);
+      } catch {}
+    }
     if (!e.key || e.key === KEYS.save || e.key === KEYS.mod) {
       paintMe();
       paint();
     }
   });
+  window.addEventListener('cv:save-imported', (e) => learnFromPick(e.detail?.summary, e.detail?.added));
 }
 
 live.addEventListener('change', paint);

@@ -224,6 +224,8 @@ export function importSave(text, meta, areas) {
   if (fromMod) {
     // lo que ya está en el archivo de guardado nunca se desmarca por una foto en vivo
     for (const id of store.get(KEYS.fileIds, []) || []) after.add(id);
+    // la foto en vivo solo suma: nunca desmarca lo que ya estaba marcado
+    for (const id of before) after.add(id);
     if (prev && after.size === before.size && [...after].every((id) => before.has(id))) {
       // nada nuevo: solo recordar la foto, sin repintar todo
       store.set(KEYS.save, { ...prev, snapHash: meta.snapHash ?? prev.snapHash }, false);
@@ -454,7 +456,8 @@ export class LiveSave extends EventTarget {
       }
       await this.pollSnapshot(j.snapshot);
       const cam = live.camera ? live.camera.map((v) => Math.round(v * 2) / 2).join(',') : '';
-      const key = `${live.room}|${live.roomName}|${cam}`;
+      const pl = live.player ? live.player.map((v) => Math.round(v * 2) / 2).join(',') : '';
+      const key = `${live.room}|${live.roomName}|${cam}|${pl}`;
       const now = Date.now();
       if (!prev || prev.key !== key || now - (prev.seen ?? 0) > 5000) {
         store.set(KEYS.mod, { ...live, key, seen: now, at: prev?.key === key ? prev.at : now - j.ageMs });

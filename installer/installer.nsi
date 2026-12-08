@@ -8,7 +8,7 @@ Unicode true
 !define PREVNAME "CV Belmont's Curse Tracker"
 !define OLDNAME "CV Belmont's Curse Databook"
 !define APPKEY "CVBelmontsCurseDatabook"
-!define VERSION "1.1.2"
+!define VERSION "1.1.3"
 !define EXE "CVTracker.exe"
 !define OLDEXE "CVDatabook.exe"
 !define STAGE "stage"

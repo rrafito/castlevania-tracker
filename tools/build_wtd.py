@@ -385,15 +385,18 @@ for a in chk_cfg:
         e['xs'].append(mp[1])
         e['ys'].append(mp[2])
         e['n'] = e['n'] or room_of.get(p['id'])
-rooms = {rid: dict(r=e['r'], x=round(sum(e['xs']) / len(e['xs'])), y=round(sum(e['ys']) / len(e['ys'])), n=e['n'])
+rooms = {rid: dict(r=e['r'], x=round(sum(e['xs']) / len(e['xs'])), y=round(sum(e['ys']) / len(e['ys'])), n=e['n'],
+                   b=[min(e['xs']), min(e['ys']), max(e['xs']), max(e['ys'])])
          for rid, e in acc.items()}
+# posición de cada punto del checklist en su mapa (para calibrar la posición en vivo del personaje)
+pos = {p['id']: [map_pts[p['id']][1], map_pts[p['id']][2]] for a in chk_cfg for p in a['points'] if p['id'] in map_pts}
 
 data = dict(
     base=BASE, regions=regions,
     types={k: dict(name=v['name'], icon=v.get('icon')) for k, v in types.items()},
     objectiveTypes=OBJECTIVE_TYPES, defaultOff=DEFAULT_OFF,
     abilities=abilities, gates=GATES, objectives=objectives, checklist=chk_cfg,
-    progression=progression, groups=groups, rooms=rooms,
+    progression=progression, groups=groups, rooms=rooms, pos=pos,
 )
 
 out = os.path.join(ROOT, 'assets', 'cv-wtd-data.js')

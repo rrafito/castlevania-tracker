@@ -25,8 +25,10 @@ public static class Snapshot
     static Type tSaveLogic, tJson, tWorldVar, tRedWine, tExplorer, tProgress, tObject;
     static MethodInfo mFindOfType;
     static object explorer, progress;
-    static Type tSavable;
-    static MethodInfo mKeyState;
+    static Type tSavable, tEntity, tComponent;
+    static MethodInfo mKeyState, mFindOfType2, mGetComp, mGetCompParent;
+    static object il2Savable, il2Entity;
+    static float explorerScan = -99;
     static float playerScan = -99;
     static MethodInfo mToJson, mGenerate, mWorldKey;
     static object saveLogic;
@@ -67,6 +69,19 @@ public static class Snapshot
         else Tracker.Diag("snapshot: SavableEntityBase.GetSaveKeyAndState MISSING");
         mFindOfType = tObject?.GetMethods(BindingFlags.Public | BindingFlags.Static)
             .FirstOrDefault(m => m.Name == "FindObjectsOfType" && !m.IsGenericMethod && m.GetParameters().Length == 1);
+        // 1.1.5: también los objetos desactivados (el juego apaga los que no están en cámara)
+        mFindOfType2 = tObject?.GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .FirstOrDefault(m => m.Name == "FindObjectsOfType" && !m.IsGenericMethod && m.GetParameters().Length == 2 && m.GetParameters()[1].ParameterType == typeof(bool));
+        tEntity = Tracker.FindType("Entity", "MotherBase.EntityFramework");
+        tComponent = Tracker.FindType("Component", "UnityEngine");
+        bool IsTypeArg(ParameterInfo p) => p.ParameterType.Name == "Type" && p.ParameterType != typeof(Type);
+        mGetComp = tComponent?.GetMethods(BindingFlags.Public | BindingFlags.Instance)
+            .FirstOrDefault(m => m.Name == "GetComponent" && !m.IsGenericMethod && m.GetParameters().Length == 1 && IsTypeArg(m.GetParameters()[0]));
+        mGetCompParent = tComponent?.GetMethods(BindingFlags.Public | BindingFlags.Instance)
+            .FirstOrDefault(m => m.Name == "GetComponentInParent" && !m.IsGenericMethod && m.GetParameters().Length >= 1 && IsTypeArg(m.GetParameters()[0]));
+        il2Savable = tSavable == null ? null : Il2Of(tSavable);
+        il2Entity = tEntity == null ? null : Il2Of(tEntity);
+        Tracker.Diag($"snapshot: Entity={(tEntity != null ? tEntity.FullName : "MISSING")} GetComponent={(mGetComp != null ? "OK" : "MISSING")} GetComponentInParent={(mGetCompParent != null ? "OK" : "MISSING")} FindObjectsOfType(includeInactive)={(mFindOfType2 != null ? "OK" : "MISSING")}");
         Tracker.Diag($"snapshot: WorldInstanceVariable={(tWorldVar != null ? "OK" : "MISSING")} RedWineWorldInstance={(tRedWine != null ? "OK" : "MISSING")} Explorer={(tExplorer != null ? "OK" : "MISSING")} Progression={(tProgress != null ? "OK" : "MISSING")} FindObjectsOfType={(mFindOfType != null ? "OK" : "MISSING")}");
     }
 
@@ -117,6 +132,24 @@ public static class Snapshot
             }
         }
         catch (Exception e) { if (errors++ < 5) Tracker.Diag("find SaveLogic failed: " + e.Message); }
+    }
+
+    static object Il2Of(Type t) => typeof(Il2CppInterop.Runtime.Il2CppType).GetMethod("From", new[] { typeof(Type) })?.Invoke(null, new object[] { t });
+
+    // 1.1.5: posición real del personaje (el ExplorerComponent va en el personaje)
+    public static double[] PlayerPos(float now)
+    {
+        try
+        {
+            if (explorer == null && now - explorerScan > 3f && !string.IsNullOrEmpty(Tracker.CurrentRoom) && now - Tracker.RoomSince > 2f) { explorerScan = now; explorer = FindLive(tExplorer); }
+            if (explorer == null) return null;
+            var tr = Get(explorer, "transform");
+            var p = Get(tr, "position");
+            object x = Get(p, "x"), y = Get(p, "y");
+            if (x == null || y == null) return null;
+            return new[] { Convert.ToDouble(x), Convert.ToDouble(y) };
+        }
+        catch { explorer = null; return null; }
     }
 
     static object FindLive(Type t)
@@ -201,6 +234,8 @@ public static class Snapshot
             else if (v is string str) vals.Add(str);
             else
             {
+                // 1.1.5: el juego pasa sus listas internas al formato del save justo antes de guardar
+                try { vt.GetMethod("PrepareForSerialization", Type.EmptyTypes)?.Invoke(v, null); } catch { }
                 var vj = ToJson(v);
                 if (string.IsNullOrEmpty(vj)) return null;
                 vals.Add(valuesAsString ? JsonValue.Create(vj) : JsonNode.Parse(vj));
@@ -290,9 +325,13 @@ public static class Snapshot
                     for (int q = 0; q < sk.Count; q++) { var kk = sk[q]?.GetValue<string>(); if (kk != null) pos[kk] = q; }
                     foreach (var (ek, est) in liveEnts)
                     {
+                        // solo se suma lo conseguido: una sala vecina a medio cargar no debe desmarcar nada
+                        bool isOn = est.Replace(" ", "").Contains("\"activated\":true");
+                        bool known = pos.TryGetValue(ek, out var at);
+                        if (!isOn && known) continue;
                         JsonNode nv;
                         try { nv = strVals ? JsonValue.Create(est) : JsonNode.Parse(est); } catch { continue; }
-                        if (pos.TryGetValue(ek, out var at)) svs[at] = nv; else { sk.Add(ek); svs.Add(nv); }
+                        if (known) svs[at] = nv; else { sk.Add(ek); svs.Add(nv); pos[ek] = sk.Count - 1; }
                     }
                     if (asString) val = JsonValue.Create(merged.ToJsonString());
                 }
@@ -310,50 +349,93 @@ public static class Snapshot
         return root.ToJsonString();
     }
 
-    // 1.1.4: el juego solo pasa al mundo lo de la sala cuando sales de ella.
-    // Aquí se leen las entidades vivas de la sala actual (cofres, libros, fragmentos…).
+    // El juego solo pasa al mundo lo de la sala cuando sales de ella.
+    // Aquí se leen las entidades vivas (cofres, libros, fragmentos…) con la misma función que usa el juego al guardar.
+    // 1.1.5: GetSaveKeyAndState recibe la Entity del objeto, y se incluyen los objetos desactivados.
     static List<(string key, string state)> LiveRoomEntities()
     {
         var list = new List<(string, string)>();
-        if (tSavable == null || mFindOfType == null || mKeyState == null) return list;
+        if (tSavable == null || mKeyState == null || il2Savable == null) return list;
         System.Collections.IEnumerable arr;
         try
         {
-            var il2 = typeof(Il2CppInterop.Runtime.Il2CppType).GetMethod("From", new[] { typeof(Type) })?.Invoke(null, new object[] { tSavable });
-            arr = mFindOfType.Invoke(null, new[] { il2 }) as System.Collections.IEnumerable;
+            if (mFindOfType2 != null) arr = mFindOfType2.Invoke(null, new[] { il2Savable, (object)true }) as System.Collections.IEnumerable;
+            else arr = mFindOfType?.Invoke(null, new[] { il2Savable }) as System.Collections.IEnumerable;
         }
-        catch (Exception e) { DiagOnce("savfind", "live entities: find failed " + e.Message); return list; }
+        catch (Exception e) { DiagOnce("savfind", "live entities: find failed " + (e.InnerException ?? e).Message); return list; }
         if (arr == null) return list;
         var ctor = tSavable.GetConstructor(new[] { typeof(IntPtr) });
+        var entCtor = tEntity?.GetConstructor(new[] { typeof(IntPtr) });
         var ps = mKeyState.GetParameters();
-        int n = 0, bad = 0;
+        int n = 0, bad = 0, noEnt = 0, on = 0, total = 0;
+        string firstErr = null;
         foreach (var o in arr)
         {
             if (o is not Il2CppObjectBase b || ctor == null) continue;
-            var ent = ctor.Invoke(new object[] { b.Pointer });
+            total++;
+            var sav = ctor.Invoke(new object[] { b.Pointer });
             try
             {
-                string key = null, state = null;
-                if (ps.Length == 2 && ps[0].IsOut && ps[1].IsOut)
+                object r;
+                if (ps.Length == 1)
+                {
+                    var ent = FindEntity(sav, entCtor);
+                    if (ent == null) { noEnt++; continue; }
+                    r = mKeyState.Invoke(sav, new[] { ent });
+                }
+                else if (ps.Length == 0) r = mKeyState.Invoke(sav, null);
+                else if (ps.Length == 2 && ps[0].IsOut && ps[1].IsOut)
                 {
                     var args = new object[2];
-                    mKeyState.Invoke(ent, args);
-                    key = args[0]?.ToString(); state = args[1]?.ToString();
+                    mKeyState.Invoke(sav, args);
+                    r = null;
+                    var k2 = Text(args[0]); var s2 = Text(args[1]);
+                    if (!string.IsNullOrEmpty(k2) && !string.IsNullOrEmpty(s2)) { list.Add((k2, s2)); n++; if (s2.Contains("true")) on++; }
+                    else bad++;
+                    continue;
                 }
-                else if (ps.Length == 0)
-                {
-                    var r = mKeyState.Invoke(ent, null);
-                    key = (Get(r, "Item1") ?? Get(r, "Key") ?? Get(r, "key"))?.ToString();
-                    state = (Get(r, "Item2") ?? Get(r, "Value") ?? Get(r, "value"))?.ToString();
-                }
+                else { bad++; continue; }
+                var key = Text(Get(r, "Item1") ?? Get(r, "Key") ?? Get(r, "key"));
+                var state = Text(Get(r, "Item2") ?? Get(r, "Value") ?? Get(r, "value"));
                 if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(state)) { bad++; continue; }
                 list.Add((key, state));
                 n++;
+                if (state.Replace(" ", "").Contains("\"activated\":true")) on++;
             }
-            catch (Exception e) { bad++; DiagOnce("savcall", "live entities: call failed " + (e.InnerException ?? e).Message); }
+            catch (Exception e) { bad++; firstErr ??= (e.InnerException ?? e).GetType().Name + ": " + (e.InnerException ?? e).Message; }
         }
-        DiagOnce("savok", $"live entities: {n} read, {bad} skipped (example: {(list.Count > 0 ? list[0].Item1 + " = " + list[0].Item2 : "none")})");
+        DiagOnce("savok", $"live entities: {total} found, {n} read ({on} activated), {noEnt} without entity, {bad} skipped{(firstErr != null ? " · first error: " + firstErr : "")} (example: {(list.Count > 0 ? list[0].Item1 + " = " + list[0].Item2 : "none")})");
+        if (on > 0) DiagOnce("savon", $"live entities: activated example {list.First(x => x.Item2.Contains("true")).Item1}");
         return list;
+    }
+
+    static object FindEntity(object comp, ConstructorInfo entCtor)
+    {
+        if (entCtor == null || il2Entity == null) return null;
+        object c = null;
+        try { c = mGetComp?.Invoke(comp, new[] { il2Entity }); } catch { }
+        if (c is not Il2CppObjectBase cb || cb.Pointer == IntPtr.Zero)
+        {
+            try
+            {
+                var pars = mGetCompParent?.GetParameters();
+                if (pars != null) c = mGetCompParent.Invoke(comp, pars.Length == 1 ? new[] { il2Entity } : new[] { il2Entity, (object)true });
+            }
+            catch { }
+        }
+        if (c is not Il2CppObjectBase pb || pb.Pointer == IntPtr.Zero) return null;
+        return entCtor.Invoke(new object[] { pb.Pointer });
+    }
+
+    static string Text(object v)
+    {
+        if (v == null) return null;
+        if (v is string s) return s;
+        if (v is Il2CppObjectBase && v.GetType().Name != "String")
+        {
+            try { var j = ToJson(v); if (!string.IsNullOrEmpty(j) && j != "{}") return j; } catch { }
+        }
+        return v.ToString();
     }
 
     static JsonNode Clone(JsonNode n) => n == null ? null : JsonNode.Parse(n.ToJsonString());
