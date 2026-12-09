@@ -52,8 +52,7 @@ export function whereAmI() {
   const mid = ml ? resolveRoom(ml.room, ml.roomName) : null;
   if (mid) {
     // 1.1.5: posición real del personaje dentro de la sala (cuando el mapa ya está calibrado)
-    const p = ml.player ?? null;
-    const xy = p ? project(mid, p, ml.pc ?? null) : null;
+    const xy = null; // 1.2: el punto va al centro de la sala (sin posición exacta)
     const base = { ...DATA.rooms[mid], roomId: mid, at: ml.at, how: 'game, live', exact: true, live: true };
     return xy ? { ...base, x: xy[0], y: xy[1], precise: true } : base;
   }
@@ -73,7 +72,7 @@ let trailKey = '';
 let anim = null;
 const FOLLOW_KEY = `${KEYS.live}:follow`;
 const TRAIL_KEY = `${KEYS.live}:trail`;
-const follow = () => store.get(FOLLOW_KEY, true) !== false;
+const follow = () => false; // 1.2: sin seguimiento automático (el punto se queda en la sala)
 try { localStorage.removeItem(TRAIL_KEY); } catch {}
 
 // historial de salas (para la estela)
@@ -332,8 +331,8 @@ function paint() {
     floatEl.innerHTML = `<span class="cvl-pill"><span class="cvl-dot" data-s="${dot}"></span>${text || 'Save'}</span>${
       b ? `<button type="button" data-act="${b.act}">${b.label.replace(' (live)', '')}</button>` : ''
     }${whereAmI() ? `<button type="button" data-act="find-me">Find me</button>${
-      modLive()?.player ? `<button type="button" data-act="fix" title="Click this, then click on the map where you really are">${fixing ? 'Click where you are…' : 'Fix position'}</button>` : ''
-    }<label class="cvl-follow"><input type="checkbox" data-act="follow" ${follow() ? 'checked' : ''}> Follow</label>` : ''}<a href="../what-to-do/index.html">What to do?</a>`;
+      ''
+    }` : ''}<a href="../what-to-do/index.html">What to do?</a>`;
     floatEl.hidden = false;
   }
 }
@@ -405,12 +404,11 @@ if (isChecklist) {
   if (window.__cvMap) startMe();
   else window.addEventListener('cv:map-ready', startMe, { once: true });
   window.addEventListener('storage', (e) => {
-    if (e.key === KEYS.mod) learnFromMod();
+
     if (e.key === KEYS.save) {
       try {
         const sv = JSON.parse(e.newValue || 'null');
-        learnFromPick(sv, sv?.added);
-        learnFromMirror(sv);
+        void sv;
       } catch {}
     }
     if (!e.key || e.key === KEYS.save || e.key === KEYS.mod) {
@@ -419,10 +417,9 @@ if (isChecklist) {
     }
   });
   window.addEventListener('cv:save-imported', (e) => {
-    learnFromPick(e.detail?.summary, e.detail?.added);
-    learnFromMirror(e.detail?.summary);
+
   });
-  learnFromMirror(store.get(KEYS.save, null)); // recuerda el último guardado sin usarlo
+
 }
 
 live.addEventListener('change', paint);

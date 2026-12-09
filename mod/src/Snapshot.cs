@@ -338,8 +338,8 @@ public static class Snapshot
                 else merged = live ?? new JsonObject();
                 JsonNode val = asString ? JsonValue.Create(merged.ToJsonString()) : merged;
                 // sobreponer las entidades vivas de la sala actual
-                var liveEnts = GameSavableStates();
-                liveEnts.AddRange(LiveRoomEntities());
+                // 1.2: lo de la sala se lee cuando el juego lo pasa al mundo (al guardar o al cruzar una puerta)
+                var liveEnts = new List<(string key, string state)>();
                 if (liveEnts.Count > 0 && merged["savableEntityStates"] is JsonObject se && se["m_keys"] is JsonArray sk && se["m_values"] is JsonArray svs)
                 {
                     bool strVals = svs.Count > 0 && svs[0] is JsonValue sv0 && sv0.TryGetValue<string>(out _);

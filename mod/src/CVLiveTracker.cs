@@ -24,7 +24,7 @@ using Il2CppInterop.Runtime.InteropTypes;
 
 namespace CVLiveTracker;
 
-[BepInPlugin("cv.belmontscurse.livetracker", "CV Live Tracker", "1.1.11")]
+[BepInPlugin("cv.belmontscurse.livetracker", "CV Live Tracker", "1.2.0")]
 public class Plugin : BasePlugin
 {
     internal static ManualLogSource L;
@@ -98,7 +98,7 @@ public static class Tracker
     {
         diagPath = diagFile;
         jsonPath = jsonFile;
-        Diag($"CV Live Tracker 1.1.11 — {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        Diag($"CV Live Tracker 1.2.0 — {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         asms = AppDomain.CurrentDomain.GetAssemblies();
         tRoomVar = FindType("RoomVariable");
         tLevelVar = FindType("LevelIDVariable");
@@ -191,9 +191,9 @@ public static class Tracker
             }
             if (room != CurrentRoom) { CurrentRoom = room; RoomSince = now; }
             var cam = CameraPos();
-            var me = Snapshot.PlayerPos(now);
+            double[] me = null; // 1.2: sin posición exacta del personaje
             var key = $"{room}|{level}|{(cam == null ? "" : $"{Math.Round(cam.Value.x)}:{Math.Round(cam.Value.y)}")}|{(me == null ? "" : $"{Math.Round(me[0] * 2)}:{Math.Round(me[1] * 2)}")}";
-            var extra = room == null ? "" : WorldMap.Extra(now, roomObj, me);
+            var extra = ""; // 1.2: sin cuadrícula del mapa
             if (key == lastSentKey && !extra.Contains("worldRooms") && (DateTime.UtcNow - lastSentAt).TotalSeconds < 5) return;
             lastSentKey = key;
             lastSentAt = DateTime.UtcNow;
@@ -377,7 +377,7 @@ public static class Tracker
         sb.Append($"\"roomWorldPos\":{A(info != null && info.TryGetValue("worldPos", out var wp) ? wp as double[] : null)},");
         sb.Append($"\"roomCoord\":{A(info != null && info.TryGetValue("coord", out var c) ? c as double[] : null)},");
         sb.Append($"\"roomSize\":{A(info != null && info.TryGetValue("size", out var sz) ? sz as double[] : null)},");
-        sb.Append($"\"t\":{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},\"mod\":\"1.1.11\"}}");
+        sb.Append($"\"t\":{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},\"mod\":\"1.2.0\"}}");
         return sb.ToString();
     }
 
