@@ -95,6 +95,35 @@ def build_page():
     wr(os.path.join(ROOT, 'what-to-do', 'index.html'), add_app_support(head + '</head>' + body))
 
 
+ABOUT_MAIN = """<main data-pagefind-body="" class="flex flex-col flex-1 min-w-0 order-2 mx-auto px-4 wtd-main"><section id="about" class="cva pt-12 pb-36">
+<h1>About Castlevania Tracker</h1>
+<p class="cva-lede">An unofficial companion tracker for <b>Castlevania: Belmont's Curse</b>, built on top of the atma.gg guide.</p>
+<div id="cva-root"></div>
+<noscript><p>This page needs JavaScript.</p></noscript>
+</section>%s</main>"""
+
+
+def build_about():
+    s = rd(os.path.join(ROOT, 'completion-checklist', 'index.html'))
+    head, body = s.split('</head>', 1)
+    title = "About | Castlevania Tracker"
+    head = re.sub(r'<title>.*?</title>', '<title>%s</title>' % title, head)
+    head = head.replace('completion-checklist/index.html', 'about/index.html').replace('/completion-checklist"', '/about"')
+    head = head.replace('<link rel="stylesheet" href="../assets/Base.FDofeug_.css">',
+                        '<link rel="stylesheet" href="../assets/Base.FDofeug_.css"><link rel="stylesheet" href="../assets/cv-about.css">')
+    body = body.replace('<body>', '<body class="cva-page">', 1)
+    footer = re.search(r'<footer.*?</footer>', body, re.S).group(0)
+    body = re.sub(r'<main.*?</main>', lambda m: ABOUT_MAIN % footer, body, count=1, flags=re.S)
+    body = re.sub(r'<aside[^>]*data-sidebar="toc">.*?</aside>', '', body, count=1, flags=re.S)
+    body = body.replace('<script type="module" src="../assets/cv-live-addon.js"></script>', '')
+    body = re.sub(r'<script type="module" src="\.\./assets/completion-checklist[^"]*"></script>',
+                  '<script type="module" src="../assets/cv-about.js"></script>', body)
+    body = body.replace('href="../completion-checklist/index.html" class="%s"' % ACTIVE,
+                        'href="../completion-checklist/index.html" class="%s"' % INACTIVE)
+    body = add_menu_link(body)
+    wr(os.path.join(ROOT, 'about', 'index.html'), add_app_support(head + '</head>' + body))
+
+
 def patch_map_bundle():
     """Expone el mapa Leaflet del sitio para poder dibujar "estás aquí"."""
     for f in glob.glob(os.path.join(ROOT, 'assets', 'InteractiveMap.astro_astro_type_script_index_0_lang.*.js')):
@@ -128,7 +157,7 @@ def patch_pages():
     patch_map_bundle()
     n = 0
     for f in glob.glob(os.path.join(ROOT, '**', 'index.html'), recursive=True):
-        if os.sep + 'what-to-do' + os.sep in f or os.sep + 'app' + os.sep in f:
+        if os.sep + 'what-to-do' + os.sep in f or os.sep + 'app' + os.sep in f or os.sep + 'about' + os.sep in f:
             continue
         s = rd(f)
         t = add_app_support(add_menu_link(s))
@@ -178,6 +207,7 @@ BAT = '@echo off\r\ncd /d "%~dp0"\r\nwhere python >nul 2>nul && (python servidor
 
 if __name__ == '__main__':
     build_page()
+    build_about()
     n = patch_pages()
     wr(os.path.join(SITE, 'LEEME.txt'), LEEME.replace('\n', '\r\n'))
     with open(os.path.join(SITE, 'iniciar-servidor.bat'), 'w', encoding='ascii', newline='') as f:

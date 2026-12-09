@@ -160,6 +160,7 @@ function updateTitle() {
 const ICONS = {
   wtd: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 10.9c-.61 0-1.1.49-1.1 1.1s.49 1.1 1.1 1.1s1.1-.49 1.1-1.1s-.49-1.1-1.1-1.1M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10s10-4.48 10-10S17.52 2 12 2m2.19 12.19L6 18l3.81-8.19L18 6z"/></svg>',
   home: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M10 20v-6h4v6h5v-8h3L12 3L2 12h3v8z"/></svg>',
+  about: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M11 17h2v-6h-2zm1-8q.425 0 .713-.288T13 8t-.288-.712T12 7t-.712.288T11 8t.288.713T12 9m0 13q-2.075 0-3.9-.788t-3.175-2.137T2.788 15.9T2 12t.788-3.9t2.137-3.175T8.1 2.788T12 2t3.9.788t3.175 2.137T21.213 8.1T22 12t-.788 3.9t-2.137 3.175t-3.175 2.138T12 22"/></svg>',
 };
 function navItem(path, label, icon, extra = '') {
   return `<a href="${esc(path)}" class="sh-link" data-path="${esc(path)}">${icon}<span>${esc(label)}</span>${extra}</a>`;
@@ -168,14 +169,18 @@ function buildNav() {
   const first = SHELL.nav[0].items;
   const iconOf = (p) => first.find((i) => i.path === p)?.icon ?? '';
   let h = '<div class="sh-group">';
+  h += navItem(BASE, 'Home', ICONS.home);
   h += navItem(KEEP[0].path, 'What to do?', ICONS.wtd, '<kbd>1</kbd>');
   h += navItem(KEEP[1].path, 'Interactive Map', iconOf(KEEP[1].path), '<kbd>2</kbd>');
   h += navItem(KEEP[2].path, 'Completion Checklist', iconOf(KEEP[2].path), '<kbd>3</kbd>');
-  h += navItem(BASE, 'Guide home', ICONS.home);
   h += '</div>';
-  for (const g of SHELL.nav.slice(1)) {
-    h += `<details class="sh-group" open><summary>${esc(g.title)}</summary>${g.items.map((i) => navItem(i.path, i.label, i.icon)).join('')}</details>`;
-  }
+  const groups = SHELL.nav.slice(1);
+  groups.forEach((g, gi) => {
+    let items = g.items.map((i) => navItem(i.path, i.label, i.icon)).join('');
+    // al final del último grupo (Game System): versión, enlaces y créditos
+    if (gi === groups.length - 1) items += navItem(BASE + 'about/', 'About & Credits', ICONS.about);
+    h += `<details class="sh-group" open><summary>${esc(g.title)}</summary>${items}</details>`;
+  });
   $('#sh-nav').innerHTML = h;
 }
 function markNav(url) {

@@ -1,0 +1,44 @@
+.cva-page {
+  --a-card: var(--color-base-200);
+  --a-raise: var(--color-base-300);
+  --a-head: var(--color-base-header);
+  --a-pale: var(--color-accent);
+  --a-gold: var(--color-primary);
+  --a-teal: var(--color-secondary);
+  --a-line: oklch(100% 0 0 / .08);
+  --a-edge: oklch(100% 0 0 / .12);
+}
+.cva { max-width: 52rem; width: 100%; }
+.cva h1 { font-size: 2.1em; line-height: 1.15; color: var(--a-head); font-weight: 800; }
+.cva-lede { margin-top: .6em; font-size: 1.08em; }
+.cva-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; margin-top: 1.8em; }
+.cva-card {
+  padding: 1.15em 1.25em 1.25em; border-radius: 1rem; background: var(--a-card);
+  border: 1px solid var(--a-line); border-top-color: var(--a-edge);
+}
+.cva-card.wide { grid-column: 1 / -1; }
+.cva-card h2 { font-size: .78em; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--a-pale); margin-bottom: .8em; }
+.cva-rows { display: grid; grid-template-columns: auto 1fr; gap: .45em 1.2em; font-size: .95em; }
+.cva-rows dt { color: oklch(100% 0 0 / .55); }
+.cva-rows dd { color: var(--a-head); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.cva-dot { display: inline-block; width: .55em; height: .55em; border-radius: 50%; margin-right: .45em; vertical-align: .08em; background: oklch(100% 0 0 / .3); }
+.cva-dot.on { background: var(--a-teal); box-shadow: 0 0 0 3px oklch(77% .152 181.9 / .2); }
+.cva-btns { display: flex; flex-wrap: wrap; gap: .6em; margin-top: 1em; }
+.cva-btn {
+  display: inline-flex; align-items: center; gap: .5em; padding: .55em .95em; border-radius: .6rem;
+  background: var(--a-raise); color: var(--a-head); font-weight: 600; font-size: .92em; text-decoration: none;
+  border: 1px solid var(--a-line);
+}
+.cva-btn:hover { border-color: var(--a-edge); background: oklch(from var(--a-raise) calc(l + .04) c h); }
+.cva-btn.primary { background: var(--a-gold); color: var(--color-primary-content); border-color: transparent; }
+.cva-btn svg { width: 1.15em; height: 1.15em; }
+.cva-card p { font-size: .95em; line-height: 1.6; }
+.cva-card p + p { margin-top: .7em; }
+.cva-card a:not(.cva-btn) { color: var(--a-teal); text-decoration: underline; text-underline-offset: .15em; }
+.cva-keys { display: grid; grid-template-columns: auto 1fr; gap: .5em 1em; font-size: .93em; align-items: center; }
+.cva-keys kbd {
+  justify-self: start; font: inherit; font-size: .82em; font-weight: 700; padding: .15em .5em; border-radius: .35rem;
+  background: var(--a-raise); border: 1px solid var(--a-edge); color: var(--a-head); white-space: nowrap;
+}
+.cva-fine { margin-top: 1.6em; font-size: .82em; opacity: .6; line-height: 1.6; }
+.cva-card code { font-size: .85em; padding: .1em .4em; border-radius: .3rem; background: var(--a-raise); color: var(--a-head); border: 1px solid var(--a-line); white-space: nowrap; }
