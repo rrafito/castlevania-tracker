@@ -28,6 +28,10 @@ public static class Snapshot
     static Type tSavable, tEntity, tComponent;
     static MethodInfo mKeyState, mFindOfType2, mGetComp, mGetCompParent;
     static object il2Savable, il2Entity;
+    static Type tWorldSave;
+    static MethodInfo mSaveSav;
+    static float lastStatus = -999;
+    static bool activeOnly;
     static float explorerScan = -99;
     static float playerScan = -99;
     static MethodInfo mToJson, mGenerate, mWorldKey;
@@ -80,6 +84,19 @@ public static class Snapshot
         mGetCompParent = tComponent?.GetMethods(BindingFlags.Public | BindingFlags.Instance)
             .FirstOrDefault(m => m.Name == "GetComponentInParent" && !m.IsGenericMethod && m.GetParameters().Length >= 1 && IsTypeArg(m.GetParameters()[0]));
         il2Savable = tSavable == null ? null : Il2Of(tSavable);
+        // 1.1.6: la función del juego que pasa las entidades al mundo (la que corre al salir de una sala),
+        // apuntada a un WorldSave nuevo y vacío: así se lee el estado real sin tocar la partida
+        tWorldSave = Tracker.FindType("WorldSave");
+        mSaveSav = tSaveLogic.GetMethods(All).FirstOrDefault(m => m.Name == "SaveSavableEntities" && m.GetParameters().Length == 2);
+        if (mSaveSav != null) Tracker.Diag($"snapshot: SaveLogic.SaveSavableEntities({string.Join(", ", mSaveSav.GetParameters().Select(p => p.ParameterType.FullName + " " + p.Name))}) WorldSave={(tWorldSave != null ? "OK" : "MISSING")}");
+        else Tracker.Diag("snapshot: SaveSavableEntities MISSING");
+        foreach (var n in new[] { "SavableEntityBase", "SavableEntity", "RuntimeSavableEntity" })
+        {
+            var t = Tracker.FindType(n);
+            var chain = new List<string>();
+            for (var b = t; b != null && chain.Count < 6; b = b.BaseType) chain.Add(b.Name);
+            Tracker.Diag($"  {n}: {string.Join(" -> ", chain)}");
+        }
         il2Entity = tEntity == null ? null : Il2Of(tEntity);
         Tracker.Diag($"snapshot: Entity={(tEntity != null ? tEntity.FullName : "MISSING")} GetComponent={(mGetComp != null ? "OK" : "MISSING")} GetComponentInParent={(mGetCompParent != null ? "OK" : "MISSING")} FindObjectsOfType(includeInactive)={(mFindOfType2 != null ? "OK" : "MISSING")}");
         Tracker.Diag($"snapshot: WorldInstanceVariable={(tWorldVar != null ? "OK" : "MISSING")} RedWineWorldInstance={(tRedWine != null ? "OK" : "MISSING")} Explorer={(tExplorer != null ? "OK" : "MISSING")} Progression={(tProgress != null ? "OK" : "MISSING")} FindObjectsOfType={(mFindOfType != null ? "OK" : "MISSING")}");
@@ -317,7 +334,8 @@ public static class Snapshot
                 else merged = live ?? new JsonObject();
                 JsonNode val = asString ? JsonValue.Create(merged.ToJsonString()) : merged;
                 // sobreponer las entidades vivas de la sala actual
-                var liveEnts = LiveRoomEntities();
+                var liveEnts = GameSavableStates();
+                liveEnts.AddRange(LiveRoomEntities());
                 if (liveEnts.Count > 0 && merged["savableEntityStates"] is JsonObject se && se["m_keys"] is JsonArray sk && se["m_values"] is JsonArray svs)
                 {
                     bool strVals = svs.Count > 0 && svs[0] is JsonValue sv0 && sv0.TryGetValue<string>(out _);
@@ -407,6 +425,90 @@ public static class Snapshot
         DiagOnce("savok", $"live entities: {total} found, {n} read ({on} activated), {noEnt} without entity, {bad} skipped{(firstErr != null ? " · first error: " + firstErr : "")} (example: {(list.Count > 0 ? list[0].Item1 + " = " + list[0].Item2 : "none")})");
         if (on > 0) DiagOnce("savon", $"live entities: activated example {list.First(x => x.Item2.Contains("true")).Item1}");
         return list;
+    }
+
+    // 1.1.6: estado real de todas las entidades guardables cargadas, calculado por el propio juego
+    static List<(string key, string state)> GameSavableStates()
+    {
+        var list = new List<(string, string)>();
+        if (mSaveSav == null || tWorldSave == null || tEntity == null || il2Entity == null || mFindOfType2 == null) return list;
+        int ents = 0, on = 0;
+        try
+        {
+            var arr = (activeOnly ? mFindOfType.Invoke(null, new[] { il2Entity }) : mFindOfType2.Invoke(null, new[] { il2Entity, (object)true })) as System.Collections.IEnumerable;
+            if (arr == null) return list;
+            var entCtor = tEntity.GetConstructor(new[] { typeof(IntPtr) });
+            var typed = new List<object>();
+            foreach (var o in arr) if (o is Il2CppObjectBase b && b.Pointer != IntPtr.Zero) typed.Add(entCtor.Invoke(new object[] { b.Pointer }));
+            ents = typed.Count;
+            var pt = mSaveSav.GetParameters()[0].ParameterType;
+            var coll = MakeCollection(pt, typed);
+            if (coll == null) { DiagOnce("ssecoll", $"game states: can't build {pt.FullName}"); return list; }
+            var ws = Activator.CreateInstance(tWorldSave);
+            mSaveSav.Invoke(mSaveSav.IsStatic ? null : saveLogic, new[] { coll, ws });
+            var j = ToJson(ws);
+            if (string.IsNullOrEmpty(j) || JsonNode.Parse(j) is not JsonObject w || w["savableEntityStates"] is not JsonObject se ||
+                se["m_keys"] is not JsonArray k || se["m_values"] is not JsonArray v)
+            { DiagOnce("ssejson", "game states: no savableEntityStates in result " + (j ?? "").Substring(0, Math.Min(120, (j ?? "").Length))); return list; }
+            for (int i = 0; i < k.Count && i < v.Count; i++)
+            {
+                var key = k[i]?.GetValue<string>();
+                var val = v[i] is JsonValue jv && jv.TryGetValue<string>(out var sv) ? sv : v[i]?.ToJsonString();
+                if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(val)) continue;
+                list.Add((key, val));
+                if (val.Replace(" ", "").Contains("\"activated\":true")) on++;
+            }
+            DiagOnce("sseok", $"game states: OK · {ents} entities -> {list.Count} states ({on} activated) · example: {(list.Count > 0 ? list[0].Item1 + " = " + list[0].Item2 : "none")}");
+        }
+        catch (Exception e)
+        {
+            var ex = e.InnerException ?? e;
+            DiagOnce(activeOnly ? "sseerr2" : "sseerr", $"game states: error {ex.GetType().Name}: {ex.Message} ({ents} entities{(activeOnly ? ", active only" : "")})");
+            // con las entidades apagadas falló: se intenta solo con las activas
+            if (!activeOnly) activeOnly = true;
+        }
+        if (lastRun - lastStatus > 120f)
+        {
+            lastStatus = lastRun;
+            Tracker.Diag($"[{DateTime.Now:HH:mm:ss}] room {Tracker.CurrentRoom} · game states {list.Count} ({on} activated) from {ents} entities");
+            Tracker.FlushPublic();
+        }
+        return list;
+    }
+
+    static object MakeCollection(Type pt, List<object> items)
+    {
+        try
+        {
+            // arreglo del juego (Il2CppReferenceArray<Entity>)
+            if (pt.Name.StartsWith("Il2CppReferenceArray"))
+            {
+                var arr = Array.CreateInstance(tEntity, items.Count);
+                for (int i = 0; i < items.Count; i++) arr.SetValue(items[i], i);
+                return Activator.CreateInstance(pt, new object[] { arr });
+            }
+            // lista concreta (List<Entity>, HashSet<Entity>…)
+            if (!pt.IsInterface && !pt.IsAbstract && pt.GetConstructor(Type.EmptyTypes) != null)
+            {
+                var add = pt.GetMethod("Add", new[] { tEntity });
+                if (add != null)
+                {
+                    var c = Activator.CreateInstance(pt);
+                    foreach (var it in items) add.Invoke(c, new[] { it });
+                    return c;
+                }
+            }
+            // interfaz (IEnumerable<Entity>, IList<Entity>…): una List<Entity> convertida
+            var tList = Tracker.FindType("List`1", "System.Collections.Generic")?.MakeGenericType(tEntity);
+            if (tList == null) return null;
+            var list = Activator.CreateInstance(tList);
+            var ladd = tList.GetMethod("Add", new[] { tEntity });
+            foreach (var it in items) ladd.Invoke(list, new[] { it });
+            if (pt.IsAssignableFrom(tList)) return list;
+            var cast = typeof(Il2CppObjectBase).GetMethod("Cast")?.MakeGenericMethod(pt);
+            return cast?.Invoke(list, null);
+        }
+        catch (Exception e) { DiagOnce("ssemk", "game states: collection error " + (e.InnerException ?? e).Message); return null; }
     }
 
     static object FindEntity(object comp, ConstructorInfo entCtor)
