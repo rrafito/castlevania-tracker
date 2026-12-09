@@ -72,7 +72,7 @@ let trailKey = '';
 let anim = null;
 const FOLLOW_KEY = `${KEYS.live}:follow`;
 const TRAIL_KEY = `${KEYS.live}:trail`;
-const follow = () => false; // 1.2: sin seguimiento automático (el punto se queda en la sala)
+const follow = () => store.get(FOLLOW_KEY, true) !== false;
 try { localStorage.removeItem(TRAIL_KEY); } catch {}
 
 // historial de salas (para la estela)
@@ -332,7 +332,7 @@ function paint() {
       b ? `<button type="button" data-act="${b.act}">${b.label.replace(' (live)', '')}</button>` : ''
     }${whereAmI() ? `<button type="button" data-act="find-me">Find me</button>${
       ''
-    }` : ''}<a href="../what-to-do/index.html">What to do?</a>`;
+    }<label class="cvl-follow"><input type="checkbox" data-act="follow" ${follow() ? 'checked' : ''}> Follow</label>` : ''}<a href="../what-to-do/index.html">What to do?</a>`;
     floatEl.hidden = false;
   }
 }
