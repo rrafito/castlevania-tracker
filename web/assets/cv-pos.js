@@ -59,6 +59,23 @@ export function samplePick(id, p, roomId) {
   save(true);
 }
 
+// 3) pista exacta con posición en el mapa (espejo donde guardaste, o la que marcas tú en el mapa)
+export function sampleExact(roomId, p, mx, my, tag, w = 25) {
+  const room = DATA.rooms[roomId];
+  if (!room || !p) return;
+  const picks = reg(room.r).picks;
+  // una sola por etiqueta (p. ej. el ajuste manual de esta sala se reemplaza)
+  for (let i = picks.length - 1; i >= 0; i--) if (picks[i][4] === tag) picks.splice(i, 1);
+  picks.push([p[0], p[1], mx, my, tag, w]);
+  if (picks.length > 60) picks.shift();
+  fits.delete(room.r);
+  save(true);
+}
+
+export function exactCount(r) {
+  return cal.regions[r]?.picks.length ?? 0;
+}
+
 function pairsFor(r) {
   const g = cal.regions[r];
   if (!g) return [];
@@ -68,8 +85,10 @@ function pairsFor(r) {
     if (!room || e[2] < 3) continue;
     out.push({ wx: e[0] / e[2], wy: e[1] / e[2], mx: room.x, my: room.y, w: 1 });
   }
-  for (const k of g.picks) out.push({ wx: k[0], wy: k[1], mx: k[2], my: k[3], w: 6 });
-  return out;
+  const exact = g.picks.map((k) => ({ wx: k[0], wy: k[1], mx: k[2], my: k[3], w: k[5] ?? 10, exact: true }));
+  // con suficientes pistas exactas repartidas, las medias por sala (menos precisas) ya no hacen falta
+  if (exact.length >= 3 && spread(exact.map((e) => e.wx)) > 8 && spread(exact.map((e) => e.wy)) > 4) return exact;
+  return out.concat(exact);
 }
 
 const spread = (a) => (a.length ? Math.max(...a) - Math.min(...a) : 0);
@@ -100,8 +119,10 @@ function apply(f, wx, wy) {
 }
 
 function fitRegion(r) {
-  const P = pairsFor(r);
-  if (!P.length) return null;
+  const P0 = pairsFor(r);
+  if (!P0.length) return null;
+  const R = P0.filter((p) => !p.exact);
+  const P = R.length >= 2 && P0.length - R.length < 3 ? R : P0; // para la escala
   const W = P.map((p) => p.w);
   const sx = spread(P.map((p) => p.wx));
   const sy = spread(P.map((p) => p.wy));
@@ -135,8 +156,17 @@ function fitRegion(r) {
     for (const p of P) { sw += p.w; bx += p.w * (p.mx - s * p.wx); by += p.w * (p.my + s * p.wy); }
     f = { ax: s, bx: bx / sw, ay: -s, by: by / sw, kind: 'uniform' };
   }
-  f.err = rms(P, f);
-  f.n = P.length;
+  // la escala sale de todas las pistas, pero el desplazamiento de las exactas (si hay):
+  // las medias por sala tienen un sesgo fijo que las pistas exactas corrigen
+  const E = P0.filter((p) => p.exact);
+  if (E.length && P !== E) {
+    let sw = 0, bx = 0, by = 0;
+    for (const p of E) { sw += p.w; bx += p.w * (p.mx - f.ax * p.wx); by += p.w * (p.my - f.ay * p.wy); }
+    f.bx = bx / sw;
+    f.by = by / sw;
+  }
+  f.err = rms(E.length ? E : P, f);
+  f.n = P0.length;
   if (f.err > 420) return null; // no cuadra: mejor quedarse con el centro de la sala
   if (f.kind === 'axes' && P.length >= 6 && f.err < 200) {
     cal.scale = (Math.abs(f.ax) + Math.abs(f.ay)) / 2;

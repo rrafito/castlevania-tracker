@@ -2,7 +2,7 @@
 import DATA from './cv-wtd-data.js';
 import { KEYS, store, LiveSave, modLive } from './cv-save.js';
 import { resolveRoom } from './cv-live-addon-core.js';
-import { project, sampleRoom, samplePick } from './cv-pos.js';
+import { project, sampleRoom, samplePick, sampleExact } from './cv-pos.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const live = new LiveSave(DATA.checklist);
@@ -205,6 +205,48 @@ function learnFromMod() {
   if (now - calSince < 1500) return; // recién entrado: la sala aún puede estar cambiando
   sampleRoom(rid, ml.player);
 }
+// guardaste en un espejo: el personaje está parado frente a él
+let fileSeen = null;
+function learnFromMirror(summary) {
+  if (!summary || summary.source === 'mod' || !summary.mtime) return;
+  if (fileSeen === summary.mtime) return;
+  const first = fileSeen === null;
+  fileSeen = summary.mtime;
+  if (first || Date.now() - summary.mtime > 20000) return; // solo un guardado recién hecho
+  const ml = modLive();
+  if (!ml?.player) return;
+  const rid = resolveRoom(ml.room, ml.roomName);
+  if (!rid) return;
+  const area = DATA.checklist.find((a) => a.points.some((q) => q.roomId === rid));
+  const mirror = area?.points.find((q) => q.roomId === rid && q.type === 'save-point');
+  const xy = mirror && DATA.pos?.[mirror.id];
+  if (xy) sampleExact(rid, ml.player, xy[0], xy[1], `mirror:${mirror.id}`, 120);
+}
+
+// "Ajustar": tocas en el mapa dónde estás de verdad
+let fixing = false;
+function startFix() {
+  const M = window.__cvMap;
+  const ml = modLive();
+  if (!M || !ml?.player) return;
+  fixing = true;
+  M.map.getContainer().style.cursor = 'crosshair';
+  paint();
+  M.map.once('click', (e) => {
+    fixing = false;
+    M.map.getContainer().style.cursor = '';
+    const now = modLive();
+    const rid = now && resolveRoom(now.room, now.roomName);
+    const cur = M.current();
+    if (rid && cur && DATA.rooms[rid]?.r === cur.id && now.player) {
+      sampleExact(rid, now.player, e.latlng.lng, cur.height - e.latlng.lat, `manual:${rid}`, 200);
+      meSeen = null;
+      paintMe();
+    }
+    paint();
+  });
+}
+
 let pickSeen = null;
 function learnFromPick(summary, added) {
   if (!summary || summary.source !== 'mod' || !added?.length) return;
@@ -289,7 +331,9 @@ function paint() {
     floatEl.hidden = !text && !b;
     floatEl.innerHTML = `<span class="cvl-pill"><span class="cvl-dot" data-s="${dot}"></span>${text || 'Save'}</span>${
       b ? `<button type="button" data-act="${b.act}">${b.label.replace(' (live)', '')}</button>` : ''
-    }${whereAmI() ? `<button type="button" data-act="find-me">Find me</button><label class="cvl-follow"><input type="checkbox" data-act="follow" ${follow() ? 'checked' : ''}> Follow</label>` : ''}<a href="../what-to-do/index.html">What to do?</a>`;
+    }${whereAmI() ? `<button type="button" data-act="find-me">Find me</button>${
+      modLive()?.player ? `<button type="button" data-act="fix" title="Click this, then click on the map where you really are">${fixing ? 'Click where you are…' : 'Fix position'}</button>` : ''
+    }<label class="cvl-follow"><input type="checkbox" data-act="follow" ${follow() ? 'checked' : ''}> Follow</label>` : ''}<a href="../what-to-do/index.html">What to do?</a>`;
     floatEl.hidden = false;
   }
 }
@@ -342,6 +386,7 @@ if (isChecklist) {
     const b = e.target.closest('button[data-act]');
     if (!b) return;
     if (b.dataset.act === 'find-me') findMe();
+    else if (b.dataset.act === 'fix') startFix();
     else if (b.dataset.act === 'follow') return;
     else run(b.dataset.act);
   });
@@ -365,6 +410,7 @@ if (isChecklist) {
       try {
         const sv = JSON.parse(e.newValue || 'null');
         learnFromPick(sv, sv?.added);
+        learnFromMirror(sv);
       } catch {}
     }
     if (!e.key || e.key === KEYS.save || e.key === KEYS.mod) {
@@ -372,7 +418,11 @@ if (isChecklist) {
       paint();
     }
   });
-  window.addEventListener('cv:save-imported', (e) => learnFromPick(e.detail?.summary, e.detail?.added));
+  window.addEventListener('cv:save-imported', (e) => {
+    learnFromPick(e.detail?.summary, e.detail?.added);
+    learnFromMirror(e.detail?.summary);
+  });
+  learnFromMirror(store.get(KEYS.save, null)); // recuerda el último guardado sin usarlo
 }
 
 live.addEventListener('change', paint);
