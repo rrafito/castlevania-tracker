@@ -89,3 +89,7 @@ body.sh {
 @media (prefers-reduced-motion: reduce) {
   .sh *, .sh-pane, .sh-frame, .sh-progress { transition: none !important; animation: none !important; }
 }
+.sh-credit { display: block; margin: 6px 10px 2px; font-size: 11px; color: oklch(100% 0 0 / .45); text-decoration: none; }
+.sh-credit b { color: var(--color-primary); font-weight: 600; }
+.sh-credit:hover { color: oklch(100% 0 0 / .7); }
+.sh-credit:hover b { text-decoration: underline; }

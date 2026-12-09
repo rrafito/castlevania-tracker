@@ -11,7 +11,7 @@ Var GameDir
 !define PREVNAME "CV Belmont's Curse Tracker"
 !define OLDNAME "CV Belmont's Curse Databook"
 !define APPKEY "CVBelmontsCurseDatabook"
-!define VERSION "1.2.3"
+!define VERSION "1.0.0"
 !define EXE "CVTracker.exe"
 !define OLDEXE "CVDatabook.exe"
 !define STAGE "stage"
@@ -24,7 +24,7 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 BrandingText "${APPNAME} ${VERSION}"
 
-VIProductVersion "1.2.3.0"
+VIProductVersion "1.0.0.0"
 VIAddVersionKey "ProductName" "${APPNAME}"
 VIAddVersionKey "FileDescription" "Instalador de ${APPNAME}"
 VIAddVersionKey "FileVersion" "${VERSION}"

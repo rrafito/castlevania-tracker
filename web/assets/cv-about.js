@@ -1,5 +1,5 @@
 // Página "About": versiones, estado, enlaces y créditos.
-import { APP_VERSION, MOD_VERSION, RELEASED, REPO, ATMA } from './cv-version.js';
+import { APP_VERSION, MOD_VERSION, GAME_VERSION, RELEASED, REPO, ATMA } from './cv-version.js';
 import { KEYS, store, modLive } from './cv-save.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -32,6 +32,7 @@ function render() {
       <h2>Version</h2>
       <dl class="cva-rows">
         <dt>Tracker</dt><dd>${esc(APP_VERSION)} <span style="opacity:.5;font-weight:400">· ${esc(RELEASED)}</span></dd>
+        <dt>Game version</dt><dd>Built for ${esc(GAME_VERSION)}</dd>
         <dt>Live mod (bundled)</dt><dd>CVLiveTracker ${esc(MOD_VERSION)}</dd>
         <dt>Live mod (in game)</dt><dd><span class="cva-dot${modVer ? ' on' : ''}"></span>${modVer ? `CVLiveTracker ${esc(modVer)}${modOld ? ' · <span style="color:var(--color-warning)">different from bundled</span>' : ''}` : 'Not detected (open the game)'}</dd>
         <dt>Running as</dt><dd>${inApp ? 'Desktop app (Windows)' : 'Web page'}</dd>
@@ -61,7 +62,7 @@ function render() {
 
     <section class="cva-card wide">
       <h2>Credits</h2>
-      <p><b>Guide content by <a href="${ATMA}" target="_blank" rel="noopener">atma.gg</a>.</b> The interactive map, completion checklist, database pages, item and boss data, map art and icons all come from the atma.gg guide for Castlevania: Belmont's Curse. This tracker would not exist without their work — please visit and support them.</p>
+      <p><b>Guide content by <a href="${ATMA}" target="_blank" rel="noopener">atma.gg</a>, used with permission.</b> The interactive map, completion checklist, database pages, item and boss data, map art and icons all come from the atma.gg guide for Castlevania: Belmont's Curse. This tracker would not exist without their work — please visit and support them.</p>
       <p>Tracker, <i>What to do?</i>, save reading, live sync, desktop app and the CVLiveTracker mod by <a href="https://github.com/rrafito" target="_blank" rel="noopener">rrafito</a>.</p>
       <div class="cva-btns">
         <a class="cva-btn" href="${ATMA}" target="_blank" rel="noopener">Visit atma.gg</a>
@@ -80,7 +81,7 @@ function render() {
       </div>
     </section>
   </div>
-  <p class="cva-fine">Castlevania Tracker is an unofficial fan project. It is not affiliated with or endorsed by Konami or atma.gg. Castlevania is a trademark of Konami Digital Entertainment. The tracker only reads your save file and the game's memory; it never changes your save.</p>`;
+  <p class="cva-fine">Castlevania Tracker is an unofficial fan project. It is not affiliated with Konami. Guide content from atma.gg is used with their permission. Castlevania is a trademark of Konami Digital Entertainment. The tracker only reads your save file and the game's memory; it never changes your save.</p>`;
 }
 
 render();

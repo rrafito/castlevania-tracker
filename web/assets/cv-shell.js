@@ -211,7 +211,8 @@ function renderStatus() {
       <span class="sh-dot" data-s="${dot}"></span>
       <span class="sh-status-text"><b>${esc(line1)}</b><small>${r ? esc(`${r.n ?? 'Unknown room'} · ${region}`) : esc(sv ? sv.fileName : 'Connect it in What to do?')}</small></span>
       ${pct ? `<span class="sh-pct">${pct}</span>` : ''}
-    </button>`;
+    </button>
+    <a class="sh-credit" href="https://atma.gg/castlevania-belmonts-curse" target="_blank" rel="noopener" title="Guide content used with permission">Guide content by <b>atma.gg</b></a>`;
 }
 
 // ---------- búsqueda rápida ----------
