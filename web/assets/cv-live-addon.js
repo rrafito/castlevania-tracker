@@ -47,14 +47,88 @@ const ago = (t) => {
   return new Date(t).toLocaleDateString();
 };
 const regionName = (id) => DATA.regions.find((r) => r.id === id)?.name ?? id;
+// ---------- 1.2.2: por dónde entraste a la sala ----------
+// Al cambiar de sala, el punto se pone en la puerta por la que entraste:
+//  1) puertas de fondo (z-door) con el mismo doorId en las dos salas
+//  2) transiciones de zona con el mismo transitionId
+//  3) si no, la puerta/elevador de la sala nueva más cercana a la sala de donde vienes
+//  4) si no hay puerta cerca (pasaste caminando por un borde), el borde de la sala más cercano
+const ENTRY_KEY = `${KEYS.live}:entry`;
+const DOORS = new Set(['z-door', 'blocking-door', 'biome-transition', 'elevator']);
+const PTS = (() => {
+  const m = {};
+  for (const a of DATA.checklist) for (const q of a.points) {
+    const xy = DATA.pos?.[q.id];
+    if (xy && q.roomId) (m[q.roomId] ||= []).push({ ...q, x: xy[0], y: xy[1] });
+  }
+  return m;
+})();
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+function entryPoint(prev, cur) {
+  const C = DATA.rooms[cur];
+  const P = DATA.rooms[prev];
+  const curPts = PTS[cur] ?? [];
+  const prevPts = PTS[prev] ?? [];
+  const curDoors = curPts.filter((q) => DOORS.has(q.type));
+  // 1) misma puerta de fondo
+  for (const d of curDoors) {
+    if (d.type !== 'z-door' || d.doorId == null) continue;
+    if (prevPts.some((q) => q.type === 'z-door' && (q.doorId === d.doorId || q.exitDoorId === d.doorId))) return { x: d.x, y: d.y, via: 'door' };
+  }
+  // 2) misma transición de zona
+  for (const d of curDoors) {
+    if (d.type !== 'biome-transition' || !d.transitionId) continue;
+    if (prevPts.some((q) => q.transitionId === d.transitionId)) return { x: d.x, y: d.y, via: 'door' };
+  }
+  if (!P || !C || P.r !== C.r) {
+    // vienes de otra zona: la transición de zona de esta sala, si hay una sola
+    const bt = curDoors.filter((q) => q.type === 'biome-transition');
+    return bt.length === 1 ? { x: bt[0].x, y: bt[0].y, via: 'door' } : null;
+  }
+  const from = prevPts.length ? prevPts : [P];
+  const near = (q) => Math.min(...from.map((f) => dist(f, q)));
+  // 3) la puerta más cercana a la sala anterior
+  let best = null;
+  for (const d of curDoors) {
+    const k = near(d);
+    if (!best || k < best.k) best = { k, d };
+  }
+  if (best && best.k <= 260) return { x: best.d.x, y: best.d.y, via: 'door' };
+  // 4) el borde de esta sala más cercano a la anterior
+  const b = C.b;
+  if (!b) return null;
+  let f = from[0], fk = Infinity;
+  for (const q of from) {
+    const k = dist(q, C);
+    if (k < fk) { fk = k; f = q; }
+  }
+  return { x: Math.min(Math.max(f.x, b[0]), b[2]), y: Math.min(Math.max(f.y, b[1]), b[3]), via: 'edge' };
+}
+
+function liveEntry(mid) {
+  let e = store.get(ENTRY_KEY, null);
+  if (e?.room === mid) return e;
+  const prev = e?.room ?? null;
+  const pt = prev && DATA.rooms[prev] ? entryPoint(prev, mid) : null;
+  e = { room: mid, prev, at: Date.now(), ...(pt ?? {}) };
+  store.set(ENTRY_KEY, e, false);
+  return e;
+}
+
 export function whereAmI() {
   const ml = modLive();
   const mid = ml ? resolveRoom(ml.room, ml.roomName) : null;
   if (mid) {
-    // 1.1.5: posición real del personaje dentro de la sala (cuando el mapa ya está calibrado)
-    const xy = null; // 1.2: el punto va al centro de la sala (sin posición exacta)
     const base = { ...DATA.rooms[mid], roomId: mid, at: ml.at, how: 'game, live', exact: true, live: true };
-    return xy ? { ...base, x: xy[0], y: xy[1], precise: true } : base;
+    // guardaste en el espejo de esta sala después de entrar: el punto va al espejo
+    const sv = store.get(KEYS.save, null);
+    const e = liveEntry(mid);
+    if (sv?.where?.how === 'mirror' && sv.where.roomId === mid && (sv.mtime ?? sv.importedAt ?? 0) > e.at) {
+      const m = (PTS[mid] ?? []).find((q) => q.type === 'save-point');
+      if (m) return { ...base, x: m.x, y: m.y, how: 'Mirror of Life, live' };
+    }
+    return e.x != null ? { ...base, x: e.x, y: e.y, how: e.via === 'door' ? 'door you came in, live' : 'game, live' } : base;
   }
   const sv = store.get(KEYS.save, null);
   const w = sv?.where;
