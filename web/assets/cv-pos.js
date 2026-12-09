@@ -46,7 +46,7 @@ export function sampleRoom(roomId, p) {
 }
 
 // 2) recogiste algo: el personaje estaba encima de ese punto
-export function samplePick(id, p, roomId) {
+export function samplePick(id, p, roomId, pc = null) {
   const xy = DATA.pos?.[id];
   const room = DATA.rooms[roomId];
   if (!xy || !p || !room) return;
@@ -54,20 +54,20 @@ export function samplePick(id, p, roomId) {
   if (pt && pt.roomId !== roomId) return; // solo si es de la sala donde estás
   const picks = reg(room.r).picks;
   if (picks.some((k) => k[4] === id)) return;
-  picks.push([p[0], p[1], xy[0], xy[1], id]);
+  picks.push([p[0], p[1], xy[0], xy[1], id, 10, pc]);
   if (picks.length > 60) picks.shift();
   fits.delete(room.r);
   save(true);
 }
 
 // 3) pista exacta con posición en el mapa (espejo donde guardaste, o la que marcas tú en el mapa)
-export function sampleExact(roomId, p, mx, my, tag, w = 25) {
+export function sampleExact(roomId, p, mx, my, tag, w = 25, pc = null) {
   const room = DATA.rooms[roomId];
   if (!room || !p) return;
   const picks = reg(room.r).picks;
   // una sola por etiqueta (p. ej. el ajuste manual de esta sala se reemplaza)
   for (let i = picks.length - 1; i >= 0; i--) if (picks[i][4] === tag) picks.splice(i, 1);
-  picks.push([p[0], p[1], mx, my, tag, w]);
+  picks.push([p[0], p[1], mx, my, tag, w, pc]);
   if (picks.length > 60) picks.shift();
   fits.delete(room.r);
   save(true);
@@ -283,6 +283,22 @@ function gridFit(r) {
   return fit;
 }
 
+// ajuste fino: los puntos exactos (espejo donde guardaste, "Fix position", cosas que recogiste)
+// mueven todo el mapa un poquito hasta que coincida; como mucho medio chunk
+function gridCorrection(r, g) {
+  const picks = (cal.regions[r]?.picks ?? []).filter((k) => Array.isArray(k[6]));
+  if (!picks.length) return [0, 0];
+  let sw = 0, dx = 0, dy = 0;
+  for (const k of picks) {
+    const w = k[5] ?? 10;
+    sw += w;
+    dx += w * (k[2] - (g.fx.s * k[6][0] + g.fx.o));
+    dy += w * (k[3] - (g.fy.s * k[6][1] + g.fy.o));
+  }
+  const lim = (v, m) => Math.max(-m, Math.min(m, v));
+  return [lim(dx / sw, Math.abs(g.fx.s) / 2), lim(dy / sw, Math.abs(g.fy.s) / 2)];
+}
+
 export function gridInfo(r) {
   const f = gridFit(r);
   return f ? { sx: +f.fx.s.toFixed(2), sy: +f.fy.s.toFixed(2), inX: +f.fx.inside.toFixed(2), inY: +f.fy.inside.toFixed(2) } : null;
@@ -296,11 +312,12 @@ export function project(roomId, p, pc = null) {
     const g = gridFit(room.r);
     const rect = g?.rects[roomId];
     if (g && rect) {
-      let x = g.fx.s * pc[0] + g.fx.o;
-      let y = g.fy.s * pc[1] + g.fy.o;
+      const [cx, cy] = gridCorrection(room.r, g);
+      let x = g.fx.s * pc[0] + g.fx.o + cx;
+      let y = g.fy.s * pc[1] + g.fy.o + cy;
       // dentro de la sala (en píxeles)
-      const xa = g.fx.s * rect[0] + g.fx.o, xb = g.fx.s * (rect[0] + rect[2]) + g.fx.o;
-      const ya = g.fy.s * rect[1] + g.fy.o, yb = g.fy.s * (rect[1] + rect[3]) + g.fy.o;
+      const xa = g.fx.s * rect[0] + g.fx.o + cx, xb = g.fx.s * (rect[0] + rect[2]) + g.fx.o + cx;
+      const ya = g.fy.s * rect[1] + g.fy.o + cy, yb = g.fy.s * (rect[1] + rect[3]) + g.fy.o + cy;
       x = Math.min(Math.max(x, Math.min(xa, xb)), Math.max(xa, xb));
       y = Math.min(Math.max(y, Math.min(ya, yb)), Math.max(ya, yb));
       return [Math.round(x), Math.round(y)];

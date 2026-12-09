@@ -220,7 +220,7 @@ function learnFromMirror(summary) {
   const area = DATA.checklist.find((a) => a.points.some((q) => q.roomId === rid));
   const mirror = area?.points.find((q) => q.roomId === rid && q.type === 'save-point');
   const xy = mirror && DATA.pos?.[mirror.id];
-  if (xy) sampleExact(rid, ml.player, xy[0], xy[1], `mirror:${mirror.id}`, 120);
+  if (xy) sampleExact(rid, ml.player, xy[0], xy[1], `mirror:${mirror.id}`, 120, ml.pc);
 }
 
 // "Ajustar": tocas en el mapa dónde estás de verdad
@@ -239,7 +239,7 @@ function startFix() {
     const rid = now && resolveRoom(now.room, now.roomName);
     const cur = M.current();
     if (rid && cur && DATA.rooms[rid]?.r === cur.id && now.player) {
-      sampleExact(rid, now.player, e.latlng.lng, cur.height - e.latlng.lat, `manual:${rid}`, 200);
+      sampleExact(rid, now.player, e.latlng.lng, cur.height - e.latlng.lat, `manual:${rid}`, 200, now.pc);
       meSeen = null;
       paintMe();
     }
@@ -257,7 +257,7 @@ function learnFromPick(summary, added) {
   const rid = resolveRoom(ml.room, ml.roomName);
   if (!rid) return;
   // solo cuando es una sola cosa nueva: así se sabe con seguridad dónde estabas
-  if (added.length === 1) samplePick(added[0], ml.player, rid);
+  if (added.length === 1) samplePick(added[0], ml.player, rid, ml.pc);
 }
 
 function findMe() {

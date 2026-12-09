@@ -32,6 +32,7 @@ public static class Snapshot
     static MethodInfo mSaveSav;
     static float lastStatus = -999;
     static bool activeOnly;
+    static int genFails;
     static float explorerScan = -99;
     static float playerScan = -99;
     static MethodInfo mToJson, mGenerate, mWorldKey;
@@ -465,6 +466,7 @@ public static class Snapshot
                 }
                 try { ents += Convert.ToInt32(Get(ctx, propName == "entities" ? "enabledEntityCount" : "disabledEntityCount") ?? 0); } catch { }
                 // 1.1.10: es genérica <T: SavableEntityBase>; el juego la usa con las clases concretas
+                if (mSaveSav == null) break;
                 if (mSaveSav.IsGenericMethodDefinition)
                 {
                     foreach (var tn in new[] { "SavableEntity", "RuntimeSavableEntity" })
@@ -477,7 +479,7 @@ public static class Snapshot
                             call.Invoke(call.IsStatic ? null : saveLogic, new[] { coll, ws });
                             calls++;
                         }
-                        catch (Exception ge) { DiagOnce("ssegen" + tn + propName, $"game states: <{tn}> on {propName}: {(ge.InnerException ?? ge).Message.Split('\n')[0]}"); }
+                        catch (Exception ge) { if (++genFails >= 8) { mSaveSav = null; DiagOnce("ssegenoff", "game states: turned off (the game's function doesn't work from outside); pickups update when you save or change rooms"); } DiagOnce("ssegen" + tn + propName, $"game states: <{tn}> on {propName}: {(ge.InnerException ?? ge).Message.Split('\n')[0]}"); }
                     }
                 }
                 else
