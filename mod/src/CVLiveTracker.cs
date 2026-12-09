@@ -24,7 +24,7 @@ using Il2CppInterop.Runtime.InteropTypes;
 
 namespace CVLiveTracker;
 
-[BepInPlugin("cv.belmontscurse.livetracker", "CV Live Tracker", "1.1.8")]
+[BepInPlugin("cv.belmontscurse.livetracker", "CV Live Tracker", "1.1.9")]
 public class Plugin : BasePlugin
 {
     internal static ManualLogSource L;
@@ -98,7 +98,7 @@ public static class Tracker
     {
         diagPath = diagFile;
         jsonPath = jsonFile;
-        Diag($"CV Live Tracker 1.1.8 — {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        Diag($"CV Live Tracker 1.1.9 — {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         asms = AppDomain.CurrentDomain.GetAssemblies();
         tRoomVar = FindType("RoomVariable");
         tLevelVar = FindType("LevelIDVariable");
@@ -168,6 +168,7 @@ public static class Tracker
 
             string room = null, level = null, roomVarName = null;
             Dictionary<string, object> roomInfo = null;
+            object roomObj = null;
             foreach (var rv in roomVars)
             {
                 var val = Get(rv, "CurrentValue");
@@ -179,7 +180,7 @@ public static class Tracker
                 var n = Get(rv, "name") as string ?? "";
                 if (room == null || n.IndexOf("current", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    room = id; roomVarName = n; roomInfo = info;
+                    room = id; roomVarName = n; roomInfo = info; roomObj = val;
                 }
             }
             foreach (var lv in levelVars)
@@ -192,10 +193,11 @@ public static class Tracker
             var cam = CameraPos();
             var me = Snapshot.PlayerPos(now);
             var key = $"{room}|{level}|{(cam == null ? "" : $"{Math.Round(cam.Value.x)}:{Math.Round(cam.Value.y)}")}|{(me == null ? "" : $"{Math.Round(me[0] * 2)}:{Math.Round(me[1] * 2)}")}";
-            if (key == lastSentKey && (DateTime.UtcNow - lastSentAt).TotalSeconds < 5) return;
+            var extra = room == null ? "" : WorldMap.Extra(now, roomObj, me);
+            if (key == lastSentKey && !extra.Contains("worldRooms") && (DateTime.UtcNow - lastSentAt).TotalSeconds < 5) return;
             lastSentKey = key;
             lastSentAt = DateTime.UtcNow;
-            var json = Json(room, level, roomVarName, roomInfo, cam, me);
+            var json = Json(room, level, roomVarName, roomInfo, cam, me, extra);
             if (Plugin.Verbose.Value) Plugin.L.LogInfo(json);
             try { File.WriteAllText(jsonPath, json); } catch { }
             Send(json);
@@ -362,7 +364,7 @@ public static class Tracker
         catch { return null; }
     }
 
-    static string Json(string room, string level, string varName, Dictionary<string, object> info, (double x, double y)? cam, double[] player)
+    static string Json(string room, string level, string varName, Dictionary<string, object> info, (double x, double y)? cam, double[] player, string extra)
     {
         string S(string s) => s == null ? "null" : "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
         string A(double[] a) => a == null ? "null" : "[" + string.Join(",", a.Select(d => d.ToString(System.Globalization.CultureInfo.InvariantCulture))) + "]";
@@ -371,10 +373,11 @@ public static class Tracker
         sb.Append($"\"roomName\":{S(info != null && info.TryGetValue("instanceName", out var inn) ? inn as string : null)},\"world\":{S(info != null && info.TryGetValue("world", out var wn) ? wn as string : null)},");
         sb.Append($"\"camera\":{(cam == null ? "null" : A(new[] { cam.Value.x, cam.Value.y }))},");
         sb.Append($"\"player\":{A(player)},");
+        sb.Append(extra ?? "");
         sb.Append($"\"roomWorldPos\":{A(info != null && info.TryGetValue("worldPos", out var wp) ? wp as double[] : null)},");
         sb.Append($"\"roomCoord\":{A(info != null && info.TryGetValue("coord", out var c) ? c as double[] : null)},");
         sb.Append($"\"roomSize\":{A(info != null && info.TryGetValue("size", out var sz) ? sz as double[] : null)},");
-        sb.Append($"\"t\":{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},\"mod\":\"1.1.8\"}}");
+        sb.Append($"\"t\":{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},\"mod\":\"1.1.9\"}}");
         return sb.ToString();
     }
 

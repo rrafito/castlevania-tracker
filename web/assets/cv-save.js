@@ -455,6 +455,14 @@ export class LiveSave extends EventTarget {
         return;
       }
       await this.pollSnapshot(j.snapshot);
+      // 1.1.9: lista de salas de la zona con su rectángulo en la cuadrícula del juego (para el mapa)
+      if (live.worldRooms) {
+        const wr = live.worldRooms;
+        delete live.worldRooms;
+        const k = `${KEYS.live}:rooms:${wr.world}`;
+        const prevR = store.get(k, null);
+        if (!prevR || prevR.rooms?.length !== wr.rooms?.length) store.set(k, { ...wr, at: Date.now() });
+      }
       const cam = live.camera ? live.camera.map((v) => Math.round(v * 2) / 2).join(',') : '';
       const pl = live.player ? live.player.map((v) => Math.round(v * 2) / 2).join(',') : '';
       const key = `${live.room}|${live.roomName}|${cam}|${pl}`;

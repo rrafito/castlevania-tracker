@@ -184,10 +184,116 @@ function fitFor(r) {
   return fit;
 }
 
+// ---------- 1.1.9: posición exacta con la cuadrícula del juego ----------
+// El mod manda el rectángulo (en chunks) de cada sala; los puntos de la guía de cada sala tienen que caer
+// dentro de su rectángulo. Se busca la escala y el desplazamiento que meten más puntos en su sala.
+const ptsByRoom = (() => {
+  const m = {};
+  for (const a of DATA.checklist) for (const q of a.points) {
+    const xy = DATA.pos?.[q.id];
+    if (xy && q.roomId) (m[q.roomId] ||= []).push(xy);
+  }
+  return m;
+})();
+const gridFits = new Map(); // región -> { at, fit }
+
+function gridRooms(r) {
+  const out = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k?.startsWith(`${KEYS.live}:rooms:`)) continue;
+      const wr = store.get(k, null);
+      for (const [id, x, y, w, h] of wr?.rooms ?? []) if (DATA.rooms[id]?.r === r) out[id] = [x, y, w, h];
+    }
+  } catch {}
+  return out;
+}
+
+function fitAxis(items) {
+  // items: { v (píxel), a, b (rango en chunks) }
+  if (items.length < 6) return null;
+  // estimación inicial: centro de la sala vs centro de sus puntos
+  const byRoom = new Map();
+  for (const it of items) {
+    const e = byRoom.get(it.room) || { vs: [], c: (it.a + it.b) / 2 };
+    e.vs.push(it.v);
+    byRoom.set(it.room, e);
+  }
+  const xs = [], ys = [], ws = [];
+  for (const e of byRoom.values()) {
+    xs.push(e.c);
+    ys.push((Math.min(...e.vs) + Math.max(...e.vs)) / 2);
+    ws.push(1);
+  }
+  const l0 = lin(xs, ys, ws);
+  if (!l0 || !Number.isFinite(l0.a) || Math.abs(l0.a) < 1) return null;
+  const m = 0.2; // margen: iconos en el borde de la sala (puertas)
+  const all = [];
+  for (let k = -240; k <= 240; k++) {
+    const s = l0.a * (1 + k / 800);
+    const ev = [];
+    for (const it of items) {
+      let lo = it.v - s * (it.b + m), hi = it.v - s * (it.a - m);
+      if (lo > hi) [lo, hi] = [hi, lo];
+      ev.push([lo, 1], [hi, -1]);
+    }
+    ev.sort((p, q) => p[0] - q[0] || q[1] - p[1]);
+    let c = 0, bc = -1, bo = 0;
+    for (let i = 0; i < ev.length; i++) {
+      c += ev[i][1];
+      if (c > bc && i + 1 < ev.length) { bc = c; bo = (ev[i][0] + ev[i + 1][0]) / 2; }
+    }
+    all.push({ s, o: bo, score: bc, k });
+  }
+  // de todas las escalas con el mejor resultado, la del medio (la más segura)
+  const top = Math.max(...all.map((e) => e.score));
+  const ties = all.filter((e) => e.score === top);
+  const best = ties[Math.floor(ties.length / 2)];
+  return best && { s: best.s, o: best.o, inside: best.score / items.length };
+}
+
+function gridFit(r) {
+  const hit = gridFits.get(r);
+  if (hit && Date.now() - hit.at < 15000) return hit.fit;
+  const rects = gridRooms(r);
+  const X = [], Y = [];
+  for (const [id, [x, y, w, h]] of Object.entries(rects)) {
+    for (const [px, py] of ptsByRoom[id] ?? []) {
+      X.push({ v: px, a: x, b: x + w, room: id });
+      Y.push({ v: py, a: y, b: y + h, room: id });
+    }
+  }
+  let fit = null;
+  const fx = fitAxis(X), fy = fitAxis(Y);
+  if (fx && fy && fx.inside > 0.7 && fy.inside > 0.7) fit = { fx, fy, rects };
+  gridFits.set(r, { at: Date.now(), fit });
+  return fit;
+}
+
+export function gridInfo(r) {
+  const f = gridFit(r);
+  return f ? { sx: +f.fx.s.toFixed(2), sy: +f.fy.s.toFixed(2), inX: +f.fx.inside.toFixed(2), inY: +f.fy.inside.toFixed(2) } : null;
+}
+
 // posición en el mapa (píxeles del mapa de atma) o null si aún no se puede saber
-export function project(roomId, p) {
+export function project(roomId, p, pc = null) {
   const room = DATA.rooms[roomId];
   if (!room || !p) return null;
+  if (pc) {
+    const g = gridFit(room.r);
+    const rect = g?.rects[roomId];
+    if (g && rect) {
+      let x = g.fx.s * pc[0] + g.fx.o;
+      let y = g.fy.s * pc[1] + g.fy.o;
+      // dentro de la sala (en píxeles)
+      const xa = g.fx.s * rect[0] + g.fx.o, xb = g.fx.s * (rect[0] + rect[2]) + g.fx.o;
+      const ya = g.fy.s * rect[1] + g.fy.o, yb = g.fy.s * (rect[1] + rect[3]) + g.fy.o;
+      x = Math.min(Math.max(x, Math.min(xa, xb)), Math.max(xa, xb));
+      y = Math.min(Math.max(y, Math.min(ya, yb)), Math.max(ya, yb));
+      return [Math.round(x), Math.round(y)];
+    }
+  }
   const f = fitFor(room.r);
   if (!f) return null;
   let [x, y] = apply(f, p[0], p[1]);

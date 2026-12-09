@@ -53,7 +53,7 @@ export function whereAmI() {
   if (mid) {
     // 1.1.5: posición real del personaje dentro de la sala (cuando el mapa ya está calibrado)
     const p = ml.player ?? null;
-    const xy = p ? project(mid, p) : null;
+    const xy = p ? project(mid, p, ml.pc ?? null) : null;
     const base = { ...DATA.rooms[mid], roomId: mid, at: ml.at, how: 'game, live', exact: true, live: true };
     return xy ? { ...base, x: xy[0], y: xy[1], precise: true } : base;
   }
