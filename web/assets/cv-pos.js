@@ -9,7 +9,8 @@ import { KEYS, store } from './cv-save.js';
 const CAL_KEY = `${KEYS.live}:cal`;
 const MAX_ROOM_N = 400;
 let cal = store.get(CAL_KEY, null) || {};
-if (cal.v !== 2) cal = { v: 2, regions: {}, scale: null };
+// v3: se descarta lo aprendido antes (el mod 1.1.6 a veces mandaba la posición de un personaje viejo)
+if (cal.v !== 3) cal = { v: 3, regions: {}, scale: null };
 let dirty = 0;
 let lastSave = 0;
 const fits = new Map(); // región -> { fit, at }
@@ -87,7 +88,7 @@ function pairsFor(r) {
   }
   const exact = g.picks.map((k) => ({ wx: k[0], wy: k[1], mx: k[2], my: k[3], w: k[5] ?? 10, exact: true }));
   // con suficientes pistas exactas repartidas, las medias por sala (menos precisas) ya no hacen falta
-  if (exact.length >= 3 && spread(exact.map((e) => e.wx)) > 8 && spread(exact.map((e) => e.wy)) > 4) return exact;
+  if (exact.length >= 2 && Math.max(spread(exact.map((e) => e.wx)), spread(exact.map((e) => e.wy))) > 8) return exact;
   return out.concat(exact);
 }
 
@@ -122,7 +123,7 @@ function fitRegion(r) {
   const P0 = pairsFor(r);
   if (!P0.length) return null;
   const R = P0.filter((p) => !p.exact);
-  const P = R.length >= 2 && P0.length - R.length < 3 ? R : P0; // para la escala
+  const P = R.length >= 2 && P0.length - R.length < 2 ? R : P0; // para la escala
   const W = P.map((p) => p.w);
   const sx = spread(P.map((p) => p.wx));
   const sy = spread(P.map((p) => p.wy));
@@ -205,7 +206,7 @@ export function calibrationInfo(r) {
 }
 
 export function resetCalibration() {
-  cal = { v: 2, regions: {}, scale: null };
+  cal = { v: 3, regions: {}, scale: null };
   fits.clear();
   save(true);
 }

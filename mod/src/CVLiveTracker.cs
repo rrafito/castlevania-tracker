@@ -24,7 +24,7 @@ using Il2CppInterop.Runtime.InteropTypes;
 
 namespace CVLiveTracker;
 
-[BepInPlugin("cv.belmontscurse.livetracker", "CV Live Tracker", "1.1.7")]
+[BepInPlugin("cv.belmontscurse.livetracker", "CV Live Tracker", "1.1.8")]
 public class Plugin : BasePlugin
 {
     internal static ManualLogSource L;
@@ -98,7 +98,7 @@ public static class Tracker
     {
         diagPath = diagFile;
         jsonPath = jsonFile;
-        Diag($"CV Live Tracker 1.1.7 — {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        Diag($"CV Live Tracker 1.1.8 — {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         asms = AppDomain.CurrentDomain.GetAssemblies();
         tRoomVar = FindType("RoomVariable");
         tLevelVar = FindType("LevelIDVariable");
@@ -374,7 +374,7 @@ public static class Tracker
         sb.Append($"\"roomWorldPos\":{A(info != null && info.TryGetValue("worldPos", out var wp) ? wp as double[] : null)},");
         sb.Append($"\"roomCoord\":{A(info != null && info.TryGetValue("coord", out var c) ? c as double[] : null)},");
         sb.Append($"\"roomSize\":{A(info != null && info.TryGetValue("size", out var sz) ? sz as double[] : null)},");
-        sb.Append($"\"t\":{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},\"mod\":\"1.1.7\"}}");
+        sb.Append($"\"t\":{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},\"mod\":\"1.1.8\"}}");
         return sb.ToString();
     }
 

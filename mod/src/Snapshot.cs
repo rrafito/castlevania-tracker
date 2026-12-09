@@ -441,16 +441,23 @@ public static class Snapshot
             // 1.1.7: el juego espera un EntityCacheReadOnly; se arma con los conjuntos de entidades del propio juego
             var ctx = Get(saveLogic, "_entityContext");
             var pt = mSaveSav.GetParameters()[0].ParameterType;
-            var ctor = pt.GetConstructors().FirstOrDefault(c => c.GetParameters().Length == 2);
-            if (ctx == null || ctor == null) { DiagOnce("ssectx", $"game states: entity context {(ctx == null ? "missing" : "ok")}, {pt.Name} ctor {(ctor == null ? "missing" : "ok")}"); return list; }
+            if (ctx == null) { DiagOnce("ssectx", "game states: entity context missing"); return list; }
             var ws = Activator.CreateInstance(tWorldSave);
             int calls = 0;
-            foreach (var setName in activeOnly ? new[] { "_enabledEntities" } : new[] { "_enabledEntities", "_disabledEntities" })
+            // 1.1.8: el contexto ya da sus listas como EntityCacheReadOnly (entities / disabledEntities)
+            foreach (var propName in activeOnly ? new[] { "entities" } : new[] { "entities", "disabledEntities" })
             {
-                var set = Get(ctx, setName);
-                if (set == null) continue;
-                try { ents += Convert.ToInt32(Get(set, "Count") ?? 0); } catch { }
-                var coll = ctor.Invoke(new[] { ctx, set });
+                object coll = null;
+                var gm = ctx.GetType().GetMethod("get_" + propName, Type.EmptyTypes);
+                if (gm != null) coll = gm.Invoke(ctx, null);
+                if (coll == null) { DiagOnce("ssenull" + propName, $"game states: {propName} null"); continue; }
+                if (!pt.IsInstanceOfType(coll))
+                {
+                    DiagOnce("ssetype" + propName, $"game states: {propName} is {coll.GetType().FullName}, expected {pt.FullName}");
+                    if (coll is Il2CppObjectBase cb) coll = pt.GetConstructor(new[] { typeof(IntPtr) })?.Invoke(new object[] { cb.Pointer });
+                    if (coll == null) continue;
+                }
+                try { ents += Convert.ToInt32(Get(ctx, propName == "entities" ? "enabledEntityCount" : "disabledEntityCount") ?? 0); } catch { }
                 mSaveSav.Invoke(mSaveSav.IsStatic ? null : saveLogic, new[] { coll, ws });
                 calls++;
             }
@@ -472,7 +479,8 @@ public static class Snapshot
         catch (Exception e)
         {
             var ex = e.InnerException ?? e;
-            DiagOnce(activeOnly ? "sseerr2" : "sseerr", $"game states: error {ex.GetType().Name}: {ex.Message} ({ents} entities{(activeOnly ? ", active only" : "")})");
+            var at = (ex.StackTrace ?? "").Split('\n').FirstOrDefault()?.Trim();
+            DiagOnce(activeOnly ? "sseerr2" : "sseerr", $"game states: error {ex.GetType().Name}: {ex.Message} ({ents} entities{(activeOnly ? ", active only" : "")}) at {at}");
             // con las entidades apagadas falló: se intenta solo con las activas
             if (!activeOnly) activeOnly = true;
             // nota: activeOnly ahora significa "solo entidades activas" (_enabledEntities)
