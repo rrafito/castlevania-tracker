@@ -461,7 +461,7 @@ export class LiveSave extends EventTarget {
         delete live.worldRooms;
         const k = `${KEYS.live}:rooms:${wr.world}`;
         const prevR = store.get(k, null);
-        if (!prevR || prevR.rooms?.length !== wr.rooms?.length) store.set(k, { ...wr, at: Date.now() });
+        if (!prevR || prevR.rooms?.length !== wr.rooms?.length || !prevR.cw) store.set(k, { ...wr, cw: live.cw ?? prevR?.cw, ch: live.ch ?? prevR?.ch, at: Date.now() });
       }
       const cam = live.camera ? live.camera.map((v) => Math.round(v * 2) / 2).join(',') : '';
       const pl = live.player ? live.player.map((v) => Math.round(v * 2) / 2).join(',') : '';

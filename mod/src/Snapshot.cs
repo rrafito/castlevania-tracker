@@ -464,16 +464,27 @@ public static class Snapshot
                     if (coll == null) continue;
                 }
                 try { ents += Convert.ToInt32(Get(ctx, propName == "entities" ? "enabledEntityCount" : "disabledEntityCount") ?? 0); } catch { }
-                var call = mSaveSav;
-                if (call.ContainsGenericParameters)
+                // 1.1.10: es genérica <T: SavableEntityBase>; el juego la usa con las clases concretas
+                if (mSaveSav.IsGenericMethodDefinition)
                 {
-                    DiagOnce("ssegen", $"game states: SaveSavableEntities is generic <{string.Join(",", call.GetGenericArguments().Select(g => g.Name + ":" + string.Join("/", g.GetGenericParameterConstraints().Select(c => c.Name))))}> on {call.DeclaringType?.FullName}");
-                    var args = call.GetGenericArguments().Select(g => g.GetGenericParameterConstraints().FirstOrDefault() ?? tSavable).ToArray();
-                    if (call.IsGenericMethodDefinition) call = call.MakeGenericMethod(args);
-                    else { DiagOnce("ssegen2", "game states: generic declaring type, skipped"); break; }
+                    foreach (var tn in new[] { "SavableEntity", "RuntimeSavableEntity" })
+                    {
+                        var tt = Tracker.FindType(tn);
+                        if (tt == null) continue;
+                        try
+                        {
+                            var call = mSaveSav.MakeGenericMethod(tt);
+                            call.Invoke(call.IsStatic ? null : saveLogic, new[] { coll, ws });
+                            calls++;
+                        }
+                        catch (Exception ge) { DiagOnce("ssegen" + tn + propName, $"game states: <{tn}> on {propName}: {(ge.InnerException ?? ge).Message.Split('\n')[0]}"); }
+                    }
                 }
-                call.Invoke(call.IsStatic ? null : saveLogic, new[] { coll, ws });
-                calls++;
+                else
+                {
+                    mSaveSav.Invoke(mSaveSav.IsStatic ? null : saveLogic, new[] { coll, ws });
+                    calls++;
+                }
             }
             if (calls == 0) { DiagOnce("ssesets", "game states: entity sets not found"); return list; }
             var j = ToJson(ws);

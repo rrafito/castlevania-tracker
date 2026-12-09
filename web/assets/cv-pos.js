@@ -197,6 +197,9 @@ const ptsByRoom = (() => {
 })();
 const gridFits = new Map(); // región -> { at, fit }
 
+// los mapas de la guía están dibujados a 4 píxeles por unidad del juego (chunk de 24×13 = 96×52 px)
+const PX_PER_UNIT = 4;
+let gridCell = [24, 13];
 function gridRooms(r) {
   const out = {};
   try {
@@ -204,15 +207,17 @@ function gridRooms(r) {
       const k = localStorage.key(i);
       if (!k?.startsWith(`${KEYS.live}:rooms:`)) continue;
       const wr = store.get(k, null);
-      for (const [id, x, y, w, h] of wr?.rooms ?? []) if (DATA.rooms[id]?.r === r) out[id] = [x, y, w, h];
+      let any = false;
+      for (const [id, x, y, w, h] of wr?.rooms ?? []) if (DATA.rooms[id]?.r === r) { out[id] = [x, y, w, h]; any = true; }
+      if (any && wr.cw && wr.ch) gridCell = [wr.cw, wr.ch];
     }
   } catch {}
   return out;
 }
 
-function fitAxis(items) {
+function fitAxis(items, fixed = null) {
   // items: { v (píxel), a, b (rango en chunks) }
-  if (items.length < 6) return null;
+  if (items.length < (fixed ? 2 : 6)) return null;
   // estimación inicial: centro de la sala vs centro de sus puntos
   const byRoom = new Map();
   for (const it of items) {
@@ -226,11 +231,11 @@ function fitAxis(items) {
     ys.push((Math.min(...e.vs) + Math.max(...e.vs)) / 2);
     ws.push(1);
   }
-  const l0 = lin(xs, ys, ws);
+  const l0 = fixed ? { a: fixed } : lin(xs, ys, ws);
   if (!l0 || !Number.isFinite(l0.a) || Math.abs(l0.a) < 1) return null;
   const m = 0.2; // margen: iconos en el borde de la sala (puertas)
   const all = [];
-  for (let k = -240; k <= 240; k++) {
+  for (let k = fixed ? 0 : -240; k <= (fixed ? 0 : 240); k++) {
     const s = l0.a * (1 + k / 800);
     const ev = [];
     for (const it of items) {
@@ -265,8 +270,15 @@ function gridFit(r) {
     }
   }
   let fit = null;
-  const fx = fitAxis(X), fy = fitAxis(Y);
-  if (fx && fy && fx.inside > 0.7 && fy.inside > 0.7) fit = { fx, fy, rects };
+  // 1) escala conocida (4 px por unidad; el eje Y del juego va hacia arriba): solo hay que hallar el desplazamiento
+  let fx = fitAxis(X, PX_PER_UNIT * gridCell[0]), fy = fitAxis(Y, -PX_PER_UNIT * gridCell[1]);
+  if (fx && fy && fx.inside > 0.75 && fy.inside > 0.75) fit = { fx, fy, rects, kind: 'grid' };
+  else {
+    // 2) si un mapa usa otra escala, se busca también la escala
+    fx = fitAxis(X);
+    fy = fitAxis(Y);
+    if (fx && fy && fx.inside > 0.7 && fy.inside > 0.7) fit = { fx, fy, rects, kind: 'grid-free' };
+  }
   gridFits.set(r, { at: Date.now(), fit });
   return fit;
 }
