@@ -213,6 +213,9 @@ public static class Snapshot
             if (ps[key] is JsonObject old && old["m_keys"] is JsonArray ok && k.Count < ok.Count / 2)
             {
                 DiagOnce(field + "small", $"live {field}: {k.Count} entries vs {ok.Count} saved, ignored");
+                // el componente quedó viejo (cambio de escena): se vuelve a buscar
+                if (ReferenceEquals(comp, explorer)) explorer = null;
+                if (ReferenceEquals(comp, progress)) progress = null;
                 return false;
             }
             DiagOnce(field + "ok", $"live {field}: OK via {how} ({k.Count} entries, {val.GetType().Name})");
@@ -435,17 +438,23 @@ public static class Snapshot
         int ents = 0, on = 0;
         try
         {
-            var arr = (activeOnly ? mFindOfType.Invoke(null, new[] { il2Entity }) : mFindOfType2.Invoke(null, new[] { il2Entity, (object)true })) as System.Collections.IEnumerable;
-            if (arr == null) return list;
-            var entCtor = tEntity.GetConstructor(new[] { typeof(IntPtr) });
-            var typed = new List<object>();
-            foreach (var o in arr) if (o is Il2CppObjectBase b && b.Pointer != IntPtr.Zero) typed.Add(entCtor.Invoke(new object[] { b.Pointer }));
-            ents = typed.Count;
+            // 1.1.7: el juego espera un EntityCacheReadOnly; se arma con los conjuntos de entidades del propio juego
+            var ctx = Get(saveLogic, "_entityContext");
             var pt = mSaveSav.GetParameters()[0].ParameterType;
-            var coll = MakeCollection(pt, typed);
-            if (coll == null) { DiagOnce("ssecoll", $"game states: can't build {pt.FullName}"); return list; }
+            var ctor = pt.GetConstructors().FirstOrDefault(c => c.GetParameters().Length == 2);
+            if (ctx == null || ctor == null) { DiagOnce("ssectx", $"game states: entity context {(ctx == null ? "missing" : "ok")}, {pt.Name} ctor {(ctor == null ? "missing" : "ok")}"); return list; }
             var ws = Activator.CreateInstance(tWorldSave);
-            mSaveSav.Invoke(mSaveSav.IsStatic ? null : saveLogic, new[] { coll, ws });
+            int calls = 0;
+            foreach (var setName in activeOnly ? new[] { "_enabledEntities" } : new[] { "_enabledEntities", "_disabledEntities" })
+            {
+                var set = Get(ctx, setName);
+                if (set == null) continue;
+                try { ents += Convert.ToInt32(Get(set, "Count") ?? 0); } catch { }
+                var coll = ctor.Invoke(new[] { ctx, set });
+                mSaveSav.Invoke(mSaveSav.IsStatic ? null : saveLogic, new[] { coll, ws });
+                calls++;
+            }
+            if (calls == 0) { DiagOnce("ssesets", "game states: entity sets not found"); return list; }
             var j = ToJson(ws);
             if (string.IsNullOrEmpty(j) || JsonNode.Parse(j) is not JsonObject w || w["savableEntityStates"] is not JsonObject se ||
                 se["m_keys"] is not JsonArray k || se["m_values"] is not JsonArray v)
@@ -466,6 +475,7 @@ public static class Snapshot
             DiagOnce(activeOnly ? "sseerr2" : "sseerr", $"game states: error {ex.GetType().Name}: {ex.Message} ({ents} entities{(activeOnly ? ", active only" : "")})");
             // con las entidades apagadas falló: se intenta solo con las activas
             if (!activeOnly) activeOnly = true;
+            // nota: activeOnly ahora significa "solo entidades activas" (_enabledEntities)
         }
         if (lastRun - lastStatus > 120f)
         {
